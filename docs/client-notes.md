@@ -513,6 +513,10 @@ most. These replace the earlier Nov 21 notes (master-data import and Setup Guide
   goes back to step 2 saying what to fix).
 - **HGP:** not added on the Subjects page (refused there and in "Add subjects"); when step 2 opens, HGP is placed by
   itself at the grade's fixed HGP time (`POST /terms/{term}/sections/{section}/homeroom`), its teacher chosen in step 3.
+- **School year and terms:** the terms split the school year evenly, the first starting on its first day and the
+  last ending on its last day; they have 180 to 220 class days in all (RA 7797), counted inside the terms, so a
+  Christmas break between terms is not counted. A term has no length of its own (68 to 70 removed). "One year at
+  most" no longer names an end date.
 - **Senior High block flags** say what to do: how many blocks to place or remove, where to tap, and the asynchronous
   session.
 

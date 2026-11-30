@@ -144,7 +144,7 @@ class SchoolYearService
 
         $sections = DB::table('sections')->where('school_year_id', $year->id)->count();
         if ($sections > 0) {
-            return "It has {$sections} ".($sections === 1 ? 'section' : 'sections').'.';
+            return "It has {$sections} ".($sections === 1 ? 'section' : 'sections').'. Delete them on the Sections page first.';
         }
 
         $hasWork = DB::table('schedule_reviews')->whereIn('term_id', $termIds)->exists()

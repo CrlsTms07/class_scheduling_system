@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { dayPatternName, presetRows, rowsBetween, seniorHighRows, slotOverlap } from "@/features/schedule/plotter/class-hours.js";
 import { buildTerms, monthDayYear, termName } from "@/features/admin/school-years.js";
-import { schoolDays } from "@/lib/calendar-rules.js";
+import { addSchoolDays, schoolDays } from "@/lib/calendar-rules.js";
 import { floorLabel, floorOf, roomsByFloor } from "@/features/schedule/places.js";
 import { depEdEmailError, passwordError, readableNameError } from "./forms.js";
 import { roleWithScope } from "./navigation.js";
@@ -69,12 +69,15 @@ describe("school year terms (never hard-coded to 3 or to the word Term)", () => 
     expect(termName(3, "Quarter")).toBe("Fourth Quarter");
   });
 
-  it("makes terms of 68 to 70 school days, one after another (Nov 25, 2026)", () => {
+  it("splits the school year evenly, from its first day to its last (Dec 1, 2026)", () => {
     const terms = buildTerms(3, "Term", "2027-06-07", "2028-03-31");
     expect(terms.map(({ name }) => name)).toEqual(["First Term", "Second Term", "Third Term"]);
-    expect(terms[0]).toEqual({ name: "First Term", start_date: "2027-06-07", end_date: "2027-09-10" });
-    expect(terms[1].start_date).toBe("2027-09-13");
-    expect(terms.map((term) => schoolDays(term.start_date, term.end_date))).toEqual([70, 70, 70]);
+    expect(terms[0].start_date).toBe("2027-06-07");
+    expect(terms[2].end_date).toBe("2028-03-31");
+    // 215 school days: the first terms take the day left over.
+    expect(terms.map((term) => schoolDays(term.start_date, term.end_date))).toEqual([72, 72, 71]);
+    // One after another, with no school day between them.
+    expect(terms[1].start_date).toBe(addSchoolDays(terms[0].end_date, 2));
   });
 
   it("shows dates as day/month/year", () => {

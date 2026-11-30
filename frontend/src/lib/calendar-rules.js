@@ -4,14 +4,14 @@
  * the same as the API (SaveSchoolYearRequest). Pure functions, so they are easy to test.
  *
  * - The name is made from the first day: a year starting in 2026 is "2026-2027" (never typed).
- * - A school year is at most one year long, must not overlap another school year, and must be long
- *   enough for its terms.
- * - Terms lie inside the school year, one after another, each 68 to 70 school days long
- *   (Monday to Friday, team decision, Nov 25, 2026).
+ * - A school year is at most one year long and must not overlap another school year.
+ * - Its terms have 180 to 220 class days in all (RA 7797; team decision, Dec 1, 2026), counted Monday
+ *   to Friday inside the terms, so a break between terms (like Christmas) is not counted. A term has
+ *   no length of its own: the school year is split evenly among them at first.
  */
 
-/** School days (Monday to Friday) a term lasts: at least and at most. */
-export const TERM_SCHOOL_DAYS = { min: 68, max: 70 };
+/** Class days (Monday to Friday) a school year has: at least and at most (RA 7797). */
+export const YEAR_CLASS_DAYS = { min: 180, max: 220 };
 
 const DAY_MS = 86_400_000;
 const pretty = (/** @type {string} */ date) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
@@ -86,10 +86,9 @@ export function latestEnd(startDate) {
  * @param {{ start_date: string, end_date: string }} draft
  * @param {{ id: number, name: string, start_date: string, end_date: string }[]} years  the others
  * @param {number | null} [editingId]  the year being changed, left out of the checks
- * @param {number} [termCount]  its terms: the school year must hold that many terms of 68 school days
  * @returns {{ start_date?: string, end_date?: string }}
  */
-export function yearProblems(draft, years, editingId = null, termCount = 1) {
+export function yearProblems(draft, years, editingId = null) {
   /** @type {{ start_date?: string, end_date?: string }} */
   const problems = {};
   const others = years.filter(({ id }) => id !== editingId);
@@ -108,12 +107,12 @@ export function yearProblems(draft, years, editingId = null, termCount = 1) {
   if (draft.end_date <= draft.start_date) {
     problems.end_date = "The last day must be after the first day.";
   } else if (draft.end_date > latestEnd(draft.start_date)) {
-    problems.end_date = `A school year is one year at most: end it by ${pretty(latestEnd(draft.start_date))}.`;
+    problems.end_date = "A school year is one year at most.";
   } else {
-    // Long enough for its terms (Nov 25, 2026): not a few weeks or months only.
+    // 180 to 220 class days (RA 7797; Dec 1, 2026), counted Monday to Friday.
     const days = schoolDays(draft.start_date, draft.end_date);
-    const needed = TERM_SCHOOL_DAYS.min * Math.max(1, termCount);
-    if (days < needed) problems.end_date = `Too short: this school year has ${days} school days, but ${termCount > 1 ? `${termCount} terms of ${TERM_SCHOOL_DAYS.min} to ${TERM_SCHOOL_DAYS.max}` : `a term of ${TERM_SCHOOL_DAYS.min} to ${TERM_SCHOOL_DAYS.max}`} school days need at least ${needed}. End it by ${pretty(latestEnd(draft.start_date))} at the latest.`;
+    const { min, max } = YEAR_CLASS_DAYS;
+    if (days < min) problems.end_date = `Too short: this school year has ${days} school days; it needs ${min} to ${max} class days (RA 7797). End it on ${pretty(addSchoolDays(nextSchoolDay(draft.start_date), min))} or later.`;
   }
 
   const overlap = others.find((year) => year.start_date <= draft.end_date && year.end_date >= draft.start_date);
@@ -146,15 +145,17 @@ export function termProblems(terms, year) {
 
     const previous = terms[index - 1];
     if (term.end_date <= term.start_date) problems.push({ index, field: "end_date", message: `${label} must end after it starts.` });
-    else {
-      // 68 to 70 school days, Monday to Friday (Nov 25, 2026).
-      const days = schoolDays(term.start_date, term.end_date);
-      if (days < TERM_SCHOOL_DAYS.min) problems.push({ index, field: "end_date", message: `${label} has ${days} school days: a term has ${TERM_SCHOOL_DAYS.min} to ${TERM_SCHOOL_DAYS.max}. End it on ${pretty(addSchoolDays(term.start_date, TERM_SCHOOL_DAYS.min))} to ${pretty(addSchoolDays(term.start_date, TERM_SCHOOL_DAYS.max))}.` });
-      else if (days > TERM_SCHOOL_DAYS.max) problems.push({ index, field: "end_date", message: `${label} has ${days} school days: a term has ${TERM_SCHOOL_DAYS.min} to ${TERM_SCHOOL_DAYS.max}. End it on ${pretty(addSchoolDays(term.start_date, TERM_SCHOOL_DAYS.min))} to ${pretty(addSchoolDays(term.start_date, TERM_SCHOOL_DAYS.max))}.` });
-    }
     if (year.start_date && term.start_date < year.start_date) problems.push({ index, field: "start_date", message: `${label} starts before the school year (${pretty(year.start_date)}).` });
     if (year.end_date && term.end_date > year.end_date) problems.push({ index, field: "end_date", message: `${label} ends after the school year (${pretty(year.end_date)}).` });
     if (previous?.end_date && term.start_date <= previous.end_date) problems.push({ index, field: "start_date", message: `${label} must start after ${previous.name?.trim() || `part ${index}`} ends (${pretty(previous.end_date)}).` });
   });
+  // 180 to 220 class days in all (RA 7797, Dec 1, 2026); a break between terms is not counted.
+  const last = terms.length - 1;
+  if (problems.length === 0 && last >= 0) {
+    const total = terms.reduce((sum, term) => sum + schoolDays(term.start_date, term.end_date), 0);
+    const { min, max } = YEAR_CLASS_DAYS;
+    if (total > max) problems.push({ index: last, field: "end_date", message: `The terms have ${total} class days in all; a school year has ${min} to ${max} (RA 7797). Leave a break between terms (like the Christmas break), or end the last one earlier.` });
+    else if (total < min) problems.push({ index: last, field: "end_date", message: `The terms have ${total} class days in all; a school year has ${min} to ${max} (RA 7797). Make the terms longer.` });
+  }
   return problems;
 }
