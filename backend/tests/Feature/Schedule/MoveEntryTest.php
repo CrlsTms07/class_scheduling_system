@@ -46,7 +46,7 @@ beforeEach(function () {
         'start_date' => '2026-06-01', 'end_date' => '2026-09-30', 'is_active' => true,
     ]);
     $patternId = DB::table('day_patterns')->insertGetId([
-        'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'WHOLE_DAY', 'name' => 'Monday – Thursday', 'days' => '{1,2,3,4}',
+        'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'AM', 'name' => 'Monday – Thursday', 'days' => '{1,2,3,4}',
     ]);
     $slot = fn (int $no, string $start, string $end, bool $break = false) => DB::table('time_slots')->insertGetId([
         'day_pattern_id' => $patternId, 'period_no' => $break ? null : $no, 'label' => $break ? 'Recess' : null,

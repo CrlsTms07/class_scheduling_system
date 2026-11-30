@@ -38,7 +38,7 @@ class SaveTimeSlotRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'label.required_if_accepted' => 'Name this break, like Recess or Lunch.',
+            'label.required_if_accepted' => 'Name this break, like BREAK or Lunch.',
             'end_time.after' => 'The end time must be after the start time.',
         ];
     }
@@ -56,6 +56,15 @@ class SaveTimeSlotRequest extends FormRequest
                 $problem = ShiftHours::problem($pattern->level, $pattern->shift, (string) $this->input('start_time'), (string) $this->input('end_time'));
                 if ($problem !== null) {
                     $validator->errors()->add(str_contains($problem, 'start at') ? 'start_time' : 'end_time', $problem);
+
+                    return;
+                }
+                // Senior High AM: a face-to-face period ends by 12:20 PM (Nov 25, 2026).
+                if (! $this->boolean('is_break') && ! $this->boolean('is_async')) {
+                    $faceToFace = ShiftHours::faceToFaceProblem($pattern->level, $pattern->shift, (string) $this->input('end_time'));
+                    if ($faceToFace !== null) {
+                        $validator->errors()->add('end_time', $faceToFace);
+                    }
                 }
             },
             function (Validator $validator) {

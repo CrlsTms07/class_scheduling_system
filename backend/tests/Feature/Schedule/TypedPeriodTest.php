@@ -61,15 +61,16 @@ it('places a class in a typed time with the usual place request', function () {
     $loading = SectionSubject::create(['term_id' => $this->term->id, 'section_id' => $this->stem->id, 'subject_id' => $subject, 'teacher_id' => $teacher]);
     $room = DB::table('rooms')->value('id');
 
-    $slotId = $this->postJson($this->url, ['days' => [2], 'start_time' => '13:00', 'end_time' => '15:00'])->json('data.slots.2');
+    // Senior High AM: face-to-face classes end by 12:20 PM (Nov 25, 2026).
+    $slotId = $this->postJson($this->url, ['days' => [2], 'start_time' => '10:20', 'end_time' => '12:20'])->json('data.slots.2');
     $this->putJson("/api/terms/{$this->term->id}/sections/{$this->stem->id}/slots/{$slotId}", ['section_subject_id' => $loading->id, 'room_id' => $room, 'days' => [2]])->assertOk();
 
-    expect(DB::table('schedule_entries')->where('section_id', $this->stem->id)->where('day_of_week', 2)->value('start_time'))->toStartWith('13:00');
+    expect(DB::table('schedule_entries')->where('section_id', $this->stem->id)->where('day_of_week', 2)->value('start_time'))->toStartWith('10:20');
 });
 
 it('gives a day with no bell schedule its own, next to the others', function () {
     $this->actingAs($this->master);
-    $pattern = DB::table('day_patterns')->insertGetId(['school_year_id' => $this->term->school_year_id, 'level' => 'SHS', 'shift' => 'WHOLE_DAY', 'name' => 'Monday – Thursday', 'days' => '{1,2,3,4}']);
+    $pattern = DB::table('day_patterns')->insertGetId(['school_year_id' => $this->term->school_year_id, 'level' => 'SHS', 'shift' => 'AM', 'name' => 'Monday – Thursday', 'days' => '{1,2,3,4}']);
 
     $this->postJson($this->url, ['days' => [5], 'start_time' => '07:00', 'end_time' => '08:00'])->assertOk();
 

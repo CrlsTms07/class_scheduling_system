@@ -81,7 +81,7 @@ class TeacherLoadingService
                     'is_priority' => (bool) $subject->is_priority,
                     'is_active' => (bool) $subject->is_active,
                     'teacher_id' => $item?->teacher_id,
-                    'teacher' => $item?->teacher->printedName(),
+                    'teacher' => $item?->teacher?->printedName(),
                     'placed_entries' => $placed->count(),
                     'locked_reason' => $this->lockReason($placed),
                 ];
@@ -150,6 +150,7 @@ class TeacherLoadingService
     {
         $loads = DB::table('section_subjects')
             ->where('term_id', $term->id)
+            ->whereNotNull('teacher_id')
             ->selectRaw('teacher_id, COUNT(*) AS assigned')
             ->groupBy('teacher_id')
             ->pluck('assigned', 'teacher_id');
@@ -164,6 +165,7 @@ class TeacherLoadingService
             ->join('sections', 'sections.id', '=', 'section_subjects.section_id')
             ->where('section_subjects.term_id', $term->id)
             ->whereIn('sections.grade_level_id', auth()->user()->gradeLevelIdsInScope())
+            ->whereNotNull('section_subjects.teacher_id')
             ->pluck('section_subjects.teacher_id')
             ->flip();
 
@@ -207,11 +209,12 @@ class TeacherLoadingService
     /**
      * Gives a subject to a teacher, or changes its teacher.
      */
-    public function assign(SchoolTerm $term, Section $section, Subject $subject, int $teacherId, User $user): void
+    public function assign(SchoolTerm $term, Section $section, Subject $subject, ?int $teacherId, User $user): void
     {
         $existing = $this->loadingOf($term, $section, $subject);
 
-        if ($existing?->teacher_id === $teacherId) {
+        // No teacher: the subject is only given to the section (Schedule Plotter step 2, Nov 29, 2026).
+        if ($existing && ($existing->teacher_id === $teacherId || $teacherId === null)) {
             return;
         }
 
@@ -219,7 +222,9 @@ class TeacherLoadingService
             $this->ensureOffered($term, $section, $subject);
         }
 
-        $this->stopIfFullLoad($term, $teacherId);
+        if ($teacherId !== null) {
+            $this->stopIfFullLoad($term, $teacherId);
+        }
 
         try {
             DB::transaction(function () use ($existing, $term, $section, $subject, $teacherId, $user) {
@@ -266,6 +271,11 @@ class TeacherLoadingService
 
         $before = $loading->teacher_id;
         $loading->update(['teacher_id' => $teacherId]);
+        // Classes placed before the subject had a teacher (step 2) get it now; a change of teacher
+        // reaches them through the foreign key (ON UPDATE CASCADE).
+        if ($before === null) {
+            ScheduleEntry::where('section_subject_id', $loading->id)->update(['teacher_id' => $teacherId]);
+        }
 
         $this->audit->log($user, 'update', 'section_subjects', $loading->id, ['teacher_id' => $before], ['teacher_id' => $teacherId]);
     }
@@ -372,6 +382,7 @@ class TeacherLoadingService
     {
         return DB::table('section_subjects')
             ->where('term_id', $term->id)
+            ->whereNotNull('teacher_id')
             ->selectRaw('teacher_id, COUNT(*) AS assigned')
             ->groupBy('teacher_id')
             ->pluck('assigned', 'teacher_id')

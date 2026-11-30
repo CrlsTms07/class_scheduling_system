@@ -36,7 +36,7 @@ beforeEach(function () {
     // This test makes its own Senior High bell schedule (the seeded blocks are left out).
     DB::table('day_patterns')->where('school_year_id', $this->sectionA->school_year_id)->where('level', 'SHS')->delete();
     $pattern = DB::table('day_patterns')->insertGetId([
-        'school_year_id' => $this->sectionA->school_year_id, 'level' => 'SHS', 'shift' => 'WHOLE_DAY', 'name' => 'Monday – Friday', 'days' => '{1,2,3,4,5}',
+        'school_year_id' => $this->sectionA->school_year_id, 'level' => 'SHS', 'shift' => 'AM', 'name' => 'Monday – Friday', 'days' => '{1,2,3,4,5}',
     ]);
     $this->shsSlot = TimeSlot::create(['day_pattern_id' => $pattern, 'period_no' => 1, 'start_time' => '07:15', 'end_time' => '08:00', 'is_break' => false]);
     $this->stem = Section::create(['school_year_id' => $this->sectionA->school_year_id, 'grade_level_id' => $grade11, 'name' => 'STEM A']);

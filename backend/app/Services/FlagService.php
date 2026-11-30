@@ -27,6 +27,8 @@ class FlagService
         $flags = [
             ...$this->adviser($section),
             ...$this->minutes($section, $termId),
+            ...$this->homeroomRequired($section, $termId),
+            ...$this->noTeacher($section, $termId),
             ...$this->openSlots($section, $termId),
             ...$this->noRoom($section, $termId),
             ...$this->breaksAndShifts($section, $termId),
@@ -55,6 +57,72 @@ class FlagService
             'severity' => 'amber',
             'message' => 'This section has no adviser.',
         ]];
+    }
+
+    /**
+     * Every Senior High section, of any track, must have Homeroom Guidance on its schedule (team
+     * decision, Nov 26, 2026). Red, so it is fixed before submitting. Shown once the schedule is
+     * started, like the minutes flags.
+     */
+    private function homeroomRequired(Section $section, int $termId): array
+    {
+        $section->loadMissing('gradeLevel');
+        if ($section->gradeLevel->level !== 'SHS') {
+            return [];
+        }
+        $entries = ScheduleEntry::where('term_id', $termId)->where('section_id', $section->id)->where('status', '<>', 'rejected');
+        if (! (clone $entries)->exists()) {
+            return [];
+        }
+
+        $loading = SectionSubject::with('subject')->where('term_id', $termId)->where('section_id', $section->id)->get()
+            ->first(fn (SectionSubject $item) => $item->subject->isHomeroom());
+        $usual = app(HomeroomTimeService::class)->forGrade($section->school_year_id, $section->grade_level_id);
+        $when = $usual ? ' The usual time is '.ScheduleFormat::dayName($usual['day']).' '.ScheduleFormat::time($usual['start_time']).' – '.ScheduleFormat::time($usual['end_time']).'.' : '';
+
+        if (! $loading) {
+            return [[
+                'key' => 'homeroom_missing:loading',
+                'type' => 'homeroom_missing',
+                'severity' => 'red',
+                'message' => "Senior High sections need Homeroom Guidance (HGP). Add it to the section and place it in step 2 of the Schedule Plotter (tap HGP on the schedule).{$when}",
+            ]];
+        }
+        if ((clone $entries)->where('section_subject_id', $loading->id)->exists()) {
+            return [];
+        }
+
+        return [[
+            'key' => "homeroom_missing:{$loading->id}",
+            'type' => 'homeroom_missing',
+            'severity' => 'red',
+            'message' => "{$loading->subject->name} is not on the schedule yet; every Senior High section needs it.{$when}",
+            'section_subject_id' => $loading->id,
+        ]];
+    }
+
+    /**
+     * A subject on the schedule without its teacher yet (Schedule Plotter step 2, Nov 29, 2026): red,
+     * so its teacher is chosen in step 3 before the schedule is submitted.
+     */
+    private function noTeacher(Section $section, int $termId): array
+    {
+        return SectionSubject::with('subject')
+            ->where('term_id', $termId)
+            ->where('section_id', $section->id)
+            ->whereNull('teacher_id')
+            ->whereExists(fn ($query) => $query->select(DB::raw(1))->from('schedule_entries')->whereColumn('schedule_entries.section_subject_id', 'section_subjects.id')->where('status', '<>', 'rejected'))
+            ->get()
+            ->sortBy(fn (SectionSubject $loading) => $loading->subject->name)
+            ->map(fn (SectionSubject $loading) => [
+                'key' => "no_teacher:{$loading->id}",
+                'type' => 'no_teacher',
+                'severity' => 'red',
+                'message' => "{$loading->subject->name} has no teacher yet. Choose its teacher in step 3 (Assign Teacher).",
+                'section_subject_id' => $loading->id,
+            ])
+            ->values()
+            ->all();
     }
 
     private function minutes(Section $section, int $termId): array
@@ -130,9 +198,7 @@ class FlagService
                 'key' => "shs_blocks:{$loading->id}:{$f2f}:{$async}",
                 'type' => 'shs_blocks',
                 'severity' => 'amber',
-                'message' => "{$loading->subject->name} needs {$target['minutes']} face-to-face minutes ("
-                    .self::blocksText($target['sessions'], $target['minutes'])
-                    .") and {$needAsync} asynchronous minutes a week; it has {$f2f} face-to-face and {$async} asynchronous.",
+                'message' => self::blocksFix($loading->subject->name, $target, $f2f, $async, $needAsync),
                 'section_subject_id' => $loading->id,
             ];
         }
@@ -141,11 +207,35 @@ class FlagService
     }
 
     /** "2 blocks of 120 mins", "1 block of 120 mins". */
-    private static function blocksText(int $sessions, int $minutes): string
+    /**
+     * What to do, step by step, for a Senior High subject with too few or too many blocks (Dec 1,
+     * 2026): "General Mathematics: 1 of 2 face-to-face blocks. To fix: place 1 more face-to-face
+     * block (tap the subject, then a lit F2F period), then place it in the asynchronous session (the
+     * Async row)."
+     *
+     * @param  array{minutes: int, sessions: int}  $target
+     */
+    private static function blocksFix(string $subject, array $target, int $f2f, int $async, int $needAsync): string
     {
-        $each = intdiv($minutes, max(1, $sessions));
+        $each = max(1, intdiv($target['minutes'], max(1, $target['sessions'])));
+        $blocks = (int) round($f2f / $each);
+        $count = fn (int $n) => $n === 1 ? '1 face-to-face block' : "{$n} face-to-face blocks";
+        $steps = [];
+        if ($f2f < $target['minutes']) {
+            $more = (int) ceil(($target['minutes'] - $f2f) / $each);
+            $steps[] = 'place '.($more === 1 ? '1 more face-to-face block' : "{$more} more face-to-face blocks").' (tap the subject, then a lit F2F period)';
+        } elseif ($f2f > $target['minutes']) {
+            $steps[] = 'remove '.$count((int) ceil(($f2f - $target['minutes']) / $each)).' (tap it on the schedule, then Remove from selected days)';
+        }
+        if ($async < $needAsync) {
+            $steps[] = 'place it once in the asynchronous session (the Async row)';
+        } elseif ($async > $needAsync) {
+            $steps[] = 'remove its extra class in the asynchronous session';
+        }
 
-        return $sessions === 1 ? "1 block of {$each} mins" : "{$sessions} blocks of {$each} mins";
+        return "{$subject}: {$blocks} of {$target['sessions']} face-to-face blocks, "
+            .($async >= $needAsync ? 'asynchronous session done' : 'no asynchronous session yet')
+            .'. To fix: '.implode(', then ', $steps).'.';
     }
 
     /**
@@ -237,7 +327,7 @@ class FlagService
                     'key' => "teacher_shift:{$entry->id}",
                     'type' => 'teacher_shift',
                     'severity' => 'amber',
-                    'message' => "{$entry->teacher->printedName()} has the ".(['AM' => 'morning', 'PM' => 'afternoon', 'PART_TIME' => 'part-time'][$entry->teacher->shift] ?? $entry->teacher->shift)." shift, but teaches on {$when}.",
+                    'message' => "{$entry->teacher->printedName()} has the ".(['AM' => 'AM Session', 'PM' => 'PM Session', 'PART_TIME' => 'Mid-Day Session'][$entry->teacher->shift] ?? $entry->teacher->shift).", but teaches on {$when}.",
                 ];
             }
         }

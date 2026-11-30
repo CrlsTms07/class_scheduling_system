@@ -72,7 +72,7 @@ class CheckData extends Command
             ['Accounts without a DepEd email', "SELECT id, email, status FROM users WHERE email NOT ILIKE '%@deped.gov.ph'",
                 'Users page: delete or decline the account (only @deped.gov.ph emails may sign in).'],
             ['Overloaded teachers (subjects + 1 for an advisory, over the limit)', 'SELECT * FROM teacher_load WHERE is_overloaded',
-                'Teacher Loading page: give one of the subjects to another teacher.'],
+                'Schedule Plotter, step 3: give one of the subjects to another teacher.'],
         ];
     }
 }

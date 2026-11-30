@@ -4,6 +4,7 @@ namespace App\Http\Requests;
 
 use App\Models\SchoolYear;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
@@ -13,8 +14,19 @@ use Illuminate\Validation\Validator;
  */
 class SaveSchoolYearRequest extends FormRequest
 {
-    /** A term lasts at least 2 months (the web app checks the same while the dates are chosen). */
-    public const MIN_TERM_DAYS = 60;
+    /** School days (Monday to Friday) a term lasts (team decision, Nov 25, 2026); the web app checks the same. */
+    public const TERM_SCHOOL_DAYS = ['min' => 68, 'max' => 70];
+
+    /**
+     * The school days (Monday to Friday) from one date to another, both counted.
+     */
+    public static function schoolDays(string $start, string $end): int
+    {
+        $from = Carbon::parse($start);
+        $to = Carbon::parse($end);
+
+        return $to->lt($from) ? 0 : $from->diffInWeekdays($to->copy()->addDay());
+    }
 
     public function authorize(): bool
     {
@@ -110,6 +122,16 @@ class SaveSchoolYearRequest extends FormRequest
 
         if ($this->input('end_date') > $latest) {
             $validator->errors()->add('end_date', 'A school year is one year at most: end it by '.\Illuminate\Support\Carbon::parse($latest)->format('M j, Y').'.');
+
+            return;
+        }
+
+        // Long enough for its terms (Nov 25, 2026): not a few weeks or months only.
+        $count = max(1, count((array) $this->input('terms', [])));
+        $days = self::schoolDays($this->input('start_date'), $this->input('end_date'));
+        $needed = self::TERM_SCHOOL_DAYS['min'] * $count;
+        if ($days < $needed) {
+            $validator->errors()->add('end_date', "Too short: this school year has {$days} school days, but {$count} ".($count === 1 ? 'term' : 'terms').' of '.self::TERM_SCHOOL_DAYS['min'].' to '.self::TERM_SCHOOL_DAYS['max']." school days need at least {$needed}.");
         }
     }
 
@@ -139,10 +161,11 @@ class SaveSchoolYearRequest extends FormRequest
         $previousEnd = null;
 
         foreach ($this->input('terms') as $index => $term) {
+            $days = self::schoolDays($term['start_date'], $term['end_date']);
             $problem = match (true) {
                 $term['end_date'] <= $term['start_date'] => 'must end after it starts',
-                // Not a one-day term: at least 2 months (beneficiary review, Nov 21, 2026).
-                \Illuminate\Support\Carbon::parse($term['start_date'])->diffInDays(\Illuminate\Support\Carbon::parse($term['end_date'])) + 1 < self::MIN_TERM_DAYS => 'is too short: make it at least 2 months ('.self::MIN_TERM_DAYS.' days)',
+                // 68 to 70 school days, Monday to Friday (team decision, Nov 25, 2026).
+                $days < self::TERM_SCHOOL_DAYS['min'] || $days > self::TERM_SCHOOL_DAYS['max'] => "has {$days} school days: a term has ".self::TERM_SCHOOL_DAYS['min'].' to '.self::TERM_SCHOOL_DAYS['max'].' (Monday to Friday)',
                 $term['start_date'] < $this->input('start_date') => 'starts before the school year',
                 $term['end_date'] > $this->input('end_date') => 'ends after the school year',
                 $previousEnd !== null && $term['start_date'] <= $previousEnd => 'must start after the previous one ends',

@@ -40,7 +40,9 @@ class UserController extends Controller
                 ->whereNull('user_id')
                 ->where('is_active', true)
                 ->orderBy('last_name')
-                ->get(['id', 'first_name', 'last_name']),
+                ->get(['id', 'first_name', 'last_name', 'department_id']),
+            // The Admin gives each teacher their department here, and keeps the list (Nov 25, 2026).
+            'departments' => DB::table('departments')->orderBy('level')->orderBy('name')->get(['id', 'name', 'level']),
         ]]);
     }
 }

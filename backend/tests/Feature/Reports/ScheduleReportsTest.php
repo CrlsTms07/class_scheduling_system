@@ -255,7 +255,7 @@ describe('Room usage', function () {
 describe('Class Program CSV', function () {
     beforeEach(function () {
         $patternId = DB::table('day_patterns')->insertGetId([
-            'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'WHOLE_DAY', 'name' => 'Monday – Thursday', 'days' => '{1,2,3,4}',
+            'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'AM', 'name' => 'Monday – Thursday', 'days' => '{1,2,3,4}',
         ]);
         DB::table('time_slots')->insert([
             ['day_pattern_id' => $patternId, 'period_no' => 1, 'label' => null, 'start_time' => '07:00', 'end_time' => '07:45', 'is_break' => false],

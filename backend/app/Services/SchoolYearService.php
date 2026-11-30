@@ -32,6 +32,8 @@ class SchoolYearService
                 $year->terms()->create([...$term, 'term_no' => $index + 1]);
             }
 
+            app(HomeroomTimeService::class)->addDefaults($year->id);
+
             $source = isset($data['copy_from_id']) ? SchoolYear::find($data['copy_from_id']) : null;
             $copied = $source ? $this->copier->copy($source, $year, $data['copy'] ?? []) : [];
 

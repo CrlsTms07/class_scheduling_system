@@ -34,14 +34,15 @@ class SaveSectionRequest extends FormRequest
         return [
             'grade_level_id' => ['required', 'integer', 'exists:grade_levels,id'],
             'name' => ['required', 'string', 'max:60'],
-            'shift' => ['required', Rule::in(['AM', 'PM', 'WHOLE_DAY', 'PART_TIME'])],
+            // Sessions only (Nov 25, 2026): Junior High AM or PM, Senior High AM, PM or Mid-Day.
+            'shift' => ['required', Rule::in(['AM', 'PM', 'PART_TIME'])],
             'track_id' => ['nullable', 'integer', 'exists:tracks,id'],
             'strand' => ['nullable', 'string', 'max:120'],
             // Required (team decision, Nov 21, 2026): only the co-adviser and the class size are optional.
             'adviser_id' => ['required', 'integer', 'exists:teachers,id'],
             'co_adviser_id' => ['nullable', 'integer', 'exists:teachers,id'],
-            'home_room_id' => ['required', 'integer', 'exists:rooms,id'],
-            'class_size' => ['nullable', 'integer', 'between:0,200'],
+            // No home room on the section form (Nov 30, 2026): each class takes its room in the plotter.
+            'home_room_id' => ['nullable', 'integer', 'exists:rooms,id'],
         ];
     }
 
@@ -53,6 +54,7 @@ class SaveSectionRequest extends FormRequest
         return [
             'adviser_id.required' => 'Choose the adviser of this section.',
             'home_room_id.required' => 'Choose the room of this section.',
+            'shift.in' => 'Choose the AM Session or PM Session (Senior High may also use the Mid-Day Session).',
         ];
     }
 
@@ -60,6 +62,7 @@ class SaveSectionRequest extends FormRequest
     {
         return [
             fn (Validator $validator) => $this->validateUniqueName($validator),
+            fn (Validator $validator) => $this->validateGradeSession($validator),
             fn (Validator $validator) => $this->validateHomeRoom($validator),
             fn (Validator $validator) => $this->validateDepartmentFields($validator),
             fn (Validator $validator) => $this->validateAdviser($validator),
@@ -76,6 +79,19 @@ class SaveSectionRequest extends FormRequest
         $level = \App\Models\GradeLevel::whereKey($this->integer('grade_level_id'))->value('level');
         if ($level && ! \App\Models\Room::whereKey($this->integer('home_room_id'))->forLevel($level)->exists()) {
             $validator->errors()->add('home_room_id', 'Choose a room of this department or a shared one.');
+        }
+    }
+
+    /** Grades 7 and 9 take the AM Session, Grades 8 and 10 the PM Session (Nov 30, 2026). */
+    private function validateGradeSession(Validator $validator): void
+    {
+        if ($validator->errors()->hasAny(['grade_level_id', 'shift'])) {
+            return;
+        }
+        $grade = \App\Models\GradeLevel::whereKey($this->integer('grade_level_id'))->value('grade');
+        $session = config('school.grade_sessions')[$grade] ?? null;
+        if ($session && $this->input('shift') !== $session) {
+            $validator->errors()->add('shift', "Grade {$grade} sections are in the ".($session === 'AM' ? 'AM' : 'PM').' Session.');
         }
     }
 
@@ -125,7 +141,7 @@ class SaveSectionRequest extends FormRequest
         }
 
         if ($level === 'JHS' && $this->input('shift') === 'PART_TIME') {
-            $validator->errors()->add('shift', 'The part-time shift is for Senior High only.');
+            $validator->errors()->add('shift', 'The Mid-Day Session is for Senior High only.');
         }
 
         if ($level === 'JHS' && $this->filled('strand')) {

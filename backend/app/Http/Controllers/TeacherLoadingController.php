@@ -28,7 +28,7 @@ class TeacherLoadingController extends Controller
     {
         $this->ensureSameSchoolYear($term, $section);
 
-        $loading->assign($term, $section, $subject, $request->integer('teacher_id'), $request->user());
+        $loading->assign($term, $section, $subject, $request->filled('teacher_id') ? $request->integer('teacher_id') : null, $request->user());
 
         return response()->json(['data' => $loading->forSection($term, $section)]);
     }

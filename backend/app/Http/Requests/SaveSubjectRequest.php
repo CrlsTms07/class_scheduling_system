@@ -38,14 +38,25 @@ class SaveSubjectRequest extends FormRequest
             'level' => ['required', Rule::in(['JHS', 'SHS'])],
             'track_id' => ['nullable', 'integer', 'exists:tracks,id'],
             'term_no' => ['nullable', 'integer', 'min:1'],
-            'code' => ['nullable', 'string', 'max:20'],
+            'code' => ['required', 'string', 'max:20'],
             'name' => ['required', 'string', 'max:100'],
             'subject_type' => ['required', Rule::in(['core', 'elective', 'other'])],
+            // Face to face, asynchronous or both (Nov 30, 2026).
+            'learning_mode' => ['sometimes', Rule::in(['F2F', 'ASYNC', 'BOTH'])],
             // Not typed any more: minutes are counted from the schedule (Nov 21, 2026).
             'minutes_per_week' => ['nullable', 'integer', 'between:1,3000'],
             'is_priority' => ['required', 'boolean'],
             'is_active' => ['required', 'boolean'],
         ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        // Every subject has a code (Nov 25, 2026), like MATH7 or GEN-MATH.
+        return ['code.required' => 'Type the code of this subject, like MATH7 or GEN-MATH.'];
     }
 
     public function after(): array
@@ -55,6 +66,7 @@ class SaveSubjectRequest extends FormRequest
             fn (Validator $validator) => $this->validateTrack($validator),
             fn (Validator $validator) => $this->validateTerm($validator),
             fn (Validator $validator) => $this->validateUniqueName($validator),
+            fn (Validator $validator) => $this->validateNotHomeroom($validator),
         ];
     }
 
@@ -123,6 +135,17 @@ class SaveSubjectRequest extends FormRequest
             $this->merge(['level' => $own[0]]);
         } elseif (! $this->filled('level') && $this->route('subject')) {
             $this->merge(['level' => $this->route('subject')->level]);
+        }
+    }
+
+    /** HGP is set in the Schedule Plotter (Dec 1, 2026): it cannot be added or named here. */
+    private function validateNotHomeroom(Validator $validator): void
+    {
+        $name = trim((string) $this->input('name'));
+        $isHomeroom = preg_match('/home\s*room|^hgp$/i', $name) === 1;
+        $isSameName = strcasecmp($this->route('subject')?->name ?? '', $name) === 0;
+        if ($isHomeroom && ! $isSameName) {
+            $validator->errors()->add('name', 'This subject is made in the Schedule Plotter.');
         }
     }
 

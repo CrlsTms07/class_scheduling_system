@@ -13,7 +13,7 @@ beforeEach(function () {
         'name' => '2026-2027', 'start_date' => '2026-06-01', 'end_date' => '2027-03-31',
     ]);
     $this->patternId = DB::table('day_patterns')->insertGetId([
-        'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'WHOLE_DAY',
+        'school_year_id' => $this->yearId, 'level' => 'SHS', 'shift' => 'PART_TIME', // no time limit (Nov 25, 2026)
         'name' => 'Monday – Thursday', 'days' => '{1,2,3,4}',
     ]);
 });
@@ -53,12 +53,12 @@ describe('bell schedule presets', function () {
             ->and($slots->last()->end_time)->toBe('15:15:00');
     });
 
-    it('is only for an empty bell schedule', function () {
+    it('replaces the rows already there when no class is on them (Nov 25, 2026)', function () {
         DB::table('time_slots')->insert(['day_pattern_id' => $this->patternId, 'period_no' => 1, 'start_time' => '07:00', 'end_time' => '07:45']);
 
-        $this->postJson("/api/day-patterns/{$this->patternId}/slots/preset", ['slots' => tenRows()])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors('slots');
+        $this->postJson("/api/day-patterns/{$this->patternId}/slots/preset", ['slots' => tenRows()])->assertCreated();
+
+        expect(DB::table('time_slots')->where('day_pattern_id', $this->patternId)->count())->toBe(10);
     });
 
     it('refuses rows that overlap or have an unnamed break, and saves none', function () {

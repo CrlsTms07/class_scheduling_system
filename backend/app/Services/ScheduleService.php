@@ -33,14 +33,14 @@ class ScheduleService
      *
      * @param  array<int, int>  $days
      */
-    public function assign(int $termId, Section $section, TimeSlot $slot, SectionSubject $loading, ?int $roomId, array $days, User $user): void
+    public function assign(int $termId, Section $section, TimeSlot $slot, SectionSubject $loading, ?int $roomId, array $days, User $user, ?string $homeroomHour = null): void
     {
         $this->rejectUnlessEditable($termId, $section);
-        $end = $this->endIn($slot, $loading, $section);
-        $this->stopOnConflict($termId, $section, $slot, $loading->teacher_id, $roomId, $days, $loading->subject_id, $end);
+        [$start, $end] = $this->placeIn($slot, $loading, $section, $homeroomHour);
+        $this->stopOnConflict($termId, $section, $slot, $loading->teacher_id, $roomId, $days, $loading->subject_id, $end, $start);
 
         try {
-            DB::transaction(function () use ($termId, $section, $slot, $loading, $roomId, $days, $user, $end) {
+            DB::transaction(function () use ($termId, $section, $slot, $loading, $roomId, $days, $user, $start, $end) {
                 $this->ownEntries($termId, $section, $slot, $days)->delete();
 
                 foreach ($days as $day) {
@@ -52,7 +52,7 @@ class ScheduleService
                         'room_id' => $slot->is_async ? null : $roomId,
                         'is_async' => (bool) $slot->is_async,
                         'day_of_week' => $day,
-                        'start_time' => $slot->start_time,
+                        'start_time' => $start,
                         'end_time' => $end,
                         'created_by' => $user->id,
                     ]);
@@ -64,7 +64,7 @@ class ScheduleService
             }
 
             // Another user saved the same teacher or room after our check above.
-            $this->stopOnConflict($termId, $section, $slot, $loading->teacher_id, $roomId, $days, $loading->subject_id, $end);
+            $this->stopOnConflict($termId, $section, $slot, $loading->teacher_id, $roomId, $days, $loading->subject_id, $end, $start);
 
             throw $exception;
         }
@@ -84,8 +84,9 @@ class ScheduleService
         $entries = ScheduleEntry::where('term_id', $termId)
             ->where('section_id', $section->id)
             ->whereIn('day_of_week', $fromDays)
-            ->where('start_time', $from->start_time)
-            // A Homeroom class may end before its period does (it takes only its minutes).
+            // A Homeroom class may take only the first or the last minutes of its period.
+            ->where('start_time', '>=', $from->start_time)
+            ->where('start_time', '<', $from->end_time)
             ->where('end_time', '<=', $from->end_time)
             ->whereNotNull('section_subject_id')
             ->get()
@@ -104,10 +105,11 @@ class ScheduleService
             throw ValidationException::withMessages(['days' => 'That period already has a subject on one of these days. Clear it first.']);
         }
 
-        $stopOnAnyConflict = function () use ($termId, $section, $to, $fromDays, $toDays, $entries) {
+        $stopOnAnyConflict = function () use ($termId, $section, $from, $to, $fromDays, $toDays, $entries) {
             foreach ($fromDays as $index => $fromDay) {
                 $entry = $entries[$fromDay];
-                $this->stopOnConflict($termId, $section, $to, (int) $entry->teacher_id, $to->is_async || $entry->room_id === null ? null : (int) $entry->room_id, [$toDays[$index]], $entry->sectionSubject?->subject_id, $entry->sectionSubject ? $this->endIn($to, $entry->sectionSubject, $section) : null);
+                [$start, $end] = $entry->sectionSubject ? $this->placeIn($to, $entry->sectionSubject, $section, $this->hourOf($entry, $from)) : [$to->start_time, $to->end_time];
+                $this->stopOnConflict($termId, $section, $to, $entry->teacher_id === null ? null : (int) $entry->teacher_id, $to->is_async || $entry->room_id === null ? null : (int) $entry->room_id, [$toDays[$index]], $entry->sectionSubject?->subject_id, $end, $start);
             }
         };
 
@@ -120,10 +122,11 @@ class ScheduleService
                     ->delete();
 
                 foreach ($fromDays as $index => $fromDay) {
+                    [$start, $end] = $entries[$fromDay]->sectionSubject ? $this->placeIn($to, $entries[$fromDay]->sectionSubject, $section, $this->hourOf($entries[$fromDay], $from)) : [$to->start_time, $to->end_time];
                     $entries[$fromDay]->update([
                         'day_of_week' => $toDays[$index],
-                        'start_time' => $to->start_time,
-                        'end_time' => $entries[$fromDay]->sectionSubject ? $this->endIn($to, $entries[$fromDay]->sectionSubject, $section) : $to->end_time,
+                        'start_time' => $start,
+                        'end_time' => $end,
                         // Into an asynchronous period: no room. Out of one: a room is chosen after.
                         'is_async' => (bool) $to->is_async,
                         ...($to->is_async ? ['room_id' => null] : []),
@@ -188,47 +191,31 @@ class ScheduleService
     }
 
     /**
-     * Sends the section's draft entries to the Admin. Every flag must be fixed or
-     * acknowledged first, and open slots must be filled.
+     * Sends the section's draft entries to the Admin. Every flag, red or amber, must be fixed first
+     * (team decision, Nov 25, 2026: no more acknowledging, so the Admin never gets a schedule with a
+     * problem in it; the flags show on the plotter while the classes are placed). Open slots must be
+     * filled too.
      *
-     * @param  array<int, string>  $acknowledgedKeys
      * @return int The number of entries submitted.
      */
-    public function submit(int $termId, Section $section, array $acknowledgedKeys, ?string $note, User $user): int
+    public function submit(int $termId, Section $section, ?string $note, User $user): int
     {
         if ($this->statusOf($termId, $section) !== 'draft') {
             throw ValidationException::withMessages(['section' => 'Only a draft schedule can be submitted.']);
         }
 
         $flags = collect($this->flags->forSection($section, $termId));
-        $blocking = $flags->where('blocking', true);
 
-        if ($blocking->isNotEmpty()) {
-            throw ValidationException::withMessages(['section' => $blocking->first()['message'].' Fill them before submitting.']);
-        }
-
-        $needed = $flags->where('acknowledged', false);
-        $missing = $needed->whereNotIn('key', $acknowledgedKeys);
-
-        if ($missing->isNotEmpty()) {
+        if ($flags->isNotEmpty()) {
+            $more = $flags->count() - 1;
             throw new HttpResponseException(response()->json([
-                'message' => 'Fix or acknowledge every flag before submitting.',
-                'code' => 'flags_not_acknowledged',
-                'flags' => $missing->values(),
+                'message' => 'Fix every flag before submitting: '.$flags->first()['message'].($more > 0 ? " (and {$more} more)" : ''),
+                'code' => 'flags_to_fix',
+                'flags' => $flags->values(),
             ], 422));
         }
 
-        return DB::transaction(function () use ($termId, $section, $needed, $note, $user) {
-            foreach ($needed as $flag) {
-                DB::table('schedule_flag_acknowledgements')->insert([
-                    'term_id' => $termId,
-                    'section_id' => $section->id,
-                    'flag_key' => $flag['key'],
-                    'note' => $note,
-                    'acknowledged_by' => $user->id,
-                ]);
-            }
-
+        return DB::transaction(function () use ($termId, $section, $note, $user) {
             $count = ScheduleEntry::where('term_id', $termId)
                 ->where('section_id', $section->id)
                 ->where('status', 'draft')
@@ -237,7 +224,7 @@ class ScheduleService
             $this->audit->log($user, 'submit', 'schedule_entries', $section->id, null, [
                 'term_id' => $termId,
                 'entries' => $count,
-                'acknowledged_flags' => $needed->pluck('key')->values(),
+                'note' => $note,
             ]);
 
             return $count;
@@ -304,6 +291,38 @@ class ScheduleService
      * team decision, Nov 22, 2026). Like the school's class program, where HGP sits in the 6:00 – 8:00
      * block but counts 60 minutes. The bell schedule itself does not change.
      */
+    /**
+     * When a class starts and ends in a period: the whole period, except Homeroom Guidance in a longer
+     * one, which takes only its limit (40 Junior High, 60 Senior High), at the start ("first") or the
+     * end ("last") of the period (Nov 25, 2026: like the class program, HGP in the second hour of the
+     * 6:00 – 8:00 block). Senior High takes the last minutes unless told, Junior High the first.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public function placeIn(TimeSlot $slot, SectionSubject $loading, Section $section, ?string $hour = null): array
+    {
+        $end = $this->endIn($slot, $loading, $section);
+        if ($end === $slot->end_time) {
+            return [$slot->start_time, $slot->end_time];
+        }
+
+        $section->loadMissing('gradeLevel');
+        $hour ??= $section->gradeLevel->level === 'SHS' ? 'last' : 'first';
+        if ($hour === 'first') {
+            return [$slot->start_time, $end];
+        }
+
+        $minutes = ScheduleFormat::minutesBetween($slot->start_time, $end);
+
+        return [Carbon::parse($slot->end_time)->subMinutes($minutes)->format('H:i:s'), $slot->end_time];
+    }
+
+    /** Whether a class takes the first or the last minutes of its period. */
+    private function hourOf(ScheduleEntry $entry, TimeSlot $slot): string
+    {
+        return substr((string) $entry->start_time, 0, 5) > substr((string) $slot->start_time, 0, 5) ? 'last' : 'first';
+    }
+
     public function endIn(TimeSlot $slot, SectionSubject $loading, Section $section): string
     {
         $loading->loadMissing('subject');
@@ -319,9 +338,9 @@ class ScheduleService
         return Carbon::parse($slot->start_time)->addMinutes($limit)->format('H:i:s');
     }
 
-    private function stopOnConflict(int $termId, Section $section, TimeSlot $slot, int $teacherId, ?int $roomId, array $days, ?int $subjectId = null, ?string $end = null): void
+    private function stopOnConflict(int $termId, Section $section, TimeSlot $slot, ?int $teacherId, ?int $roomId, array $days, ?int $subjectId = null, ?string $end = null, ?string $start = null): void
     {
-        $conflicts = $this->conflicts->findConflicts($termId, $section, $teacherId, $roomId, $days, $slot->start_time, $end ?? $slot->end_time);
+        $conflicts = $this->conflicts->findConflicts($termId, $section, $teacherId, $roomId, $days, $start ?? $slot->start_time, $end ?? $slot->end_time);
 
         if ($conflicts !== []) {
             throw new ScheduleConflictException(

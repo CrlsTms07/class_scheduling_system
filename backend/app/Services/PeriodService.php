@@ -42,6 +42,11 @@ class PeriodService
         if ($problem !== null) {
             throw ValidationException::withMessages([str_contains($problem, 'start at') ? 'start_time' : 'end_time' => $problem]);
         }
+        // Senior High AM: a typed class time ends by 12:20 PM, before the BREAK (Nov 25, 2026).
+        $faceToFace = $isBreak ? null : \App\Support\ShiftHours::faceToFaceProblem($section->gradeLevel->level, (string) $section->shift, $end);
+        if ($faceToFace !== null) {
+            throw ValidationException::withMessages(['end_time' => $faceToFace]);
+        }
 
         return DB::transaction(function () use ($section, $days, $start, $end, $isBreak, $label, $user) {
             $section->loadMissing('gradeLevel');

@@ -25,11 +25,15 @@ class ConflictService
      * @param  array<int, int>  $days
      * @return array<int, array<string, mixed>>
      */
-    public function findConflicts(int $termId, Section $section, int $teacherId, ?int $roomId, array $days, string $start, string $end): array
+    public function findConflicts(int $termId, Section $section, ?int $teacherId, ?int $roomId, array $days, string $start, string $end): array
     {
+        if ($teacherId === null && $roomId === null) {
+            return [];
+        }
         $entries = $this->overlapping($termId, $days, $start, $end)
             ->where('section_id', '<>', $section->id)
-            ->where(fn (Builder $query) => $query->where('teacher_id', $teacherId)->when($roomId !== null, fn (Builder $room) => $room->orWhere('room_id', $roomId)))
+            // No teacher yet (Schedule Plotter step 2, Nov 29, 2026): only the room is checked.
+            ->where(fn (Builder $query) => $query->when($teacherId !== null, fn (Builder $teacher) => $teacher->where('teacher_id', $teacherId))->when($roomId !== null, fn (Builder $room) => $room->orWhere('room_id', $roomId)))
             ->with(['section.gradeLevel', 'sectionSubject.subject', 'activity', 'teacher', 'room.building'])
             ->orderBy('day_of_week')
             ->get();
@@ -38,7 +42,7 @@ class ConflictService
         $groups = [];
 
         foreach ($entries as $entry) {
-            if ((int) $entry->teacher_id === $teacherId) {
+            if ($teacherId !== null && (int) $entry->teacher_id === $teacherId) {
                 $this->addToGroup($groups, 'teacher', "{$entry->teacher->printedName()} is teaching {$entry->section->labelFor(withArticle: true)}", $entry);
             }
 
@@ -81,6 +85,7 @@ class ConflictService
             ->join('subjects', 'subjects.id', '=', 'section_subjects.subject_id')
             ->where('section_subjects.term_id', $termId)
             ->where('subjects.name', $subjectName)
+            ->whereNotNull('section_subjects.teacher_id')
             ->pluck('section_subjects.teacher_id')
             ->flip();
 
@@ -258,9 +263,9 @@ class ConflictService
      * @param  array<int, int>  $days
      * @return array{rooms: array<int, array<string, mixed>>, slots: array<int, array<string, mixed>>, teachers: array<int, array<string, mixed>>}
      */
-    public function suggest(int $termId, Section $section, TimeSlot $slot, int $teacherId, ?int $roomId, array $days, ?int $subjectId = null): array
+    public function suggest(int $termId, Section $section, TimeSlot $slot, ?int $teacherId, ?int $roomId, array $days, ?int $subjectId = null): array
     {
-        $teachers = $this->availableTeachers($termId, $section, $days, $slot->start_time, $slot->end_time, $teacherId, $subjectId);
+        $teachers = $teacherId === null ? [] : $this->availableTeachers($termId, $section, $days, $slot->start_time, $slot->end_time, $teacherId, $subjectId);
 
         $usedRoomIds = $this->overlapping($termId, $days, $slot->start_time, $slot->end_time)
             ->where('section_id', '<>', $section->id)
@@ -298,7 +303,7 @@ class ConflictService
     /**
      * @param  array<int, int>  $days
      */
-    private function isSlotFree(int $termId, Section $section, TimeSlot $slot, int $teacherId, ?int $roomId, array $days): bool
+    private function isSlotFree(int $termId, Section $section, TimeSlot $slot, ?int $teacherId, ?int $roomId, array $days): bool
     {
         // A room counts only when the class needs one (not in an asynchronous period).
         $roomId = $slot->is_async ? null : $roomId;
@@ -306,7 +311,7 @@ class ConflictService
         return ! $this->overlapping($termId, $days, $slot->start_time, $slot->end_time)
             ->where(fn (Builder $query) => $query
                 ->where('section_id', $section->id)
-                ->orWhere('teacher_id', $teacherId)
+                ->when($teacherId !== null, fn (Builder $teacher) => $teacher->orWhere('teacher_id', $teacherId))
                 ->when($roomId !== null, fn (Builder $room) => $room->orWhere('room_id', $roomId)))
             ->exists();
     }

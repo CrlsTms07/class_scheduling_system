@@ -75,11 +75,11 @@ describe('document contents', function () {
         [$monThu, $friday] = $this->data['blocks'];
 
         expect($monThu['name'])->toBe('Monday – Thursday')
-            ->and($monThu['total_minutes'])->toBe(595)
-            ->and($monThu['class_minutes'])->toBe(555)
-            ->and($monThu['duration'])->toBe('9 hours 55 minutes')
-            ->and($friday['total_minutes'])->toBe(600)
-            ->and($friday['duration'])->toBe('10 hours');
+            ->and($monThu['total_minutes'])->toBe(350)
+            ->and($monThu['class_minutes'])->toBe(330)
+            ->and($monThu['duration'])->toBe('5 hours 50 minutes')
+            ->and($friday['total_minutes'])->toBe(340)
+            ->and($friday['duration'])->toBe('5 hours 40 minutes');
     });
 
     it('prints subject and teacher in the right slot and marks breaks', function () {

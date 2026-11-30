@@ -14,10 +14,11 @@ beforeEach(function () {
     // The current year: three terms, the first is active.
     $this->yearId = DB::table('school_years')->insertGetId([
         'name' => '2026-2027', 'term_count' => 3, 'term_label' => 'Term',
-        'start_date' => '2026-06-01', 'end_date' => '2027-03-31',
+        'start_date' => '2026-06-01', 'end_date' => '2027-04-09',
     ]);
     $this->termIds = [];
-    foreach ([['First Term', '2026-06-01', '2026-09-15'], ['Second Term', '2026-09-16', '2026-12-15'], ['Third Term', '2027-01-04', '2027-03-31']] as $index => [$name, $start, $end]) {
+    // 70 school days each (Monday to Friday), the rule since Nov 25, 2026.
+    foreach ([['First Term', '2026-06-01', '2026-09-04'], ['Second Term', '2026-09-07', '2026-12-11'], ['Third Term', '2027-01-04', '2027-04-09']] as $index => [$name, $start, $end]) {
         $this->termIds[$index + 1] = DB::table('school_terms')->insertGetId([
             'school_year_id' => $this->yearId, 'term_no' => $index + 1, 'name' => $name,
             'start_date' => $start, 'end_date' => $end, 'is_active' => $index === 0,
@@ -38,8 +39,8 @@ function newYear(array $overrides = []): array
         'end_date' => '2028-03-31',
         'term_label' => 'Semester',
         'terms' => [
-            ['name' => 'First Semester', 'start_date' => '2027-06-01', 'end_date' => '2027-10-31'],
-            ['name' => 'Second Semester', 'start_date' => '2027-11-01', 'end_date' => '2028-03-31'],
+            ['name' => 'First Semester', 'start_date' => '2027-06-01', 'end_date' => '2027-09-06'],
+            ['name' => 'Second Semester', 'start_date' => '2027-09-07', 'end_date' => '2027-12-13'],
         ],
         ...$overrides,
     ];
@@ -50,7 +51,7 @@ function currentYearAsInput(object $test, array $terms): array
     return [
         'name' => '2026-2027',
         'start_date' => '2026-06-01',
-        'end_date' => '2027-03-31',
+        'end_date' => '2027-04-09',
         'term_label' => 'Term',
         'terms' => $terms,
     ];
@@ -65,8 +66,8 @@ function addSubject(int $yearId, string $name, ?int $termNo = null): int
 }
 
 const TWO_TERMS = [
-    ['name' => 'First Term', 'start_date' => '2026-06-01', 'end_date' => '2026-09-15'],
-    ['name' => 'Second Term', 'start_date' => '2026-09-16', 'end_date' => '2026-12-15'],
+    ['name' => 'First Term', 'start_date' => '2026-06-01', 'end_date' => '2026-09-04'],
+    ['name' => 'Second Term', 'start_date' => '2026-09-07', 'end_date' => '2026-12-11'],
 ];
 
 it('keeps school years to the Admin', function () {
@@ -144,9 +145,18 @@ it('rejects bad years and term dates', function (array $overrides, string $field
         ['name' => 'First', 'start_date' => '2027-06-01', 'end_date' => '2028-04-30'],
     ]], 'terms.0.start_date'],
     'terms overlap' => [['terms' => [
-        ['name' => 'First', 'start_date' => '2027-06-01', 'end_date' => '2027-10-31'],
-        ['name' => 'Second', 'start_date' => '2027-10-31', 'end_date' => '2028-03-31'],
+        ['name' => 'First', 'start_date' => '2027-06-01', 'end_date' => '2027-09-06'],
+        ['name' => 'Second', 'start_date' => '2027-09-06', 'end_date' => '2027-12-10'],
     ]], 'terms.1.start_date'],
+    'term shorter than 68 school days' => [['terms' => [
+        ['name' => 'First', 'start_date' => '2027-06-01', 'end_date' => '2027-09-01'],
+    ]], 'terms.0.start_date'],
+    'term longer than 70 school days' => [['terms' => [
+        ['name' => 'First', 'start_date' => '2027-06-01', 'end_date' => '2027-09-08'],
+    ]], 'terms.0.start_date'],
+    'school year too short for its terms' => [['end_date' => '2027-08-31', 'terms' => [
+        ['name' => 'First', 'start_date' => '2027-06-01', 'end_date' => '2027-08-31'],
+    ]], 'end_date'],
     'term ends before it starts' => [['terms' => [
         ['name' => 'First', 'start_date' => '2027-08-01', 'end_date' => '2027-07-01'],
     ]], 'terms.0.start_date'],
@@ -199,7 +209,7 @@ it('copies subjects and counts those of a term the new year does not have', func
 
 it('copies day patterns with their time slots and breaks', function () {
     $patternId = DB::table('day_patterns')->insertGetId([
-        'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'WHOLE_DAY',
+        'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'AM',
         'name' => 'Friday', 'days' => '{5}',
     ]);
     DB::table('time_slots')->insert([
@@ -246,26 +256,28 @@ it('copies signatories to each new term', function () {
 });
 
 it('uses the last term signatories when the new year has more terms', function () {
-    $lastTerm = $this->termIds[3];
+    // The current year with 2 terms, the new one with 3 (4 quarters of 68 to 70 school days no
+    // longer fit in one year, Nov 25, 2026).
+    DB::table('school_terms')->where('id', $this->termIds[3])->delete();
+    $lastTerm = $this->termIds[2];
     DB::table('report_signatories')->insert([
         'term_id' => $lastTerm, 'label' => 'Prepared by', 'name' => 'Latest', 'position' => 'Head Teacher III',
     ]);
 
     $this->postJson('/api/school-years', newYear([
-        'term_label' => 'Quarter',
+        'term_label' => 'Term',
         'terms' => [
-            ['name' => 'Q1', 'start_date' => '2027-06-01', 'end_date' => '2027-07-31'],
-            ['name' => 'Q2', 'start_date' => '2027-08-01', 'end_date' => '2027-09-30'],
-            ['name' => 'Q3', 'start_date' => '2027-10-01', 'end_date' => '2027-12-31'],
-            ['name' => 'Q4', 'start_date' => '2028-01-01', 'end_date' => '2028-03-31'],
+            ['name' => 'First Term', 'start_date' => '2027-06-01', 'end_date' => '2027-09-06'],
+            ['name' => 'Second Term', 'start_date' => '2027-09-07', 'end_date' => '2027-12-13'],
+            ['name' => 'Third Term', 'start_date' => '2027-12-14', 'end_date' => '2028-03-20'],
         ],
         'copy_from_id' => $this->yearId,
         'copy' => ['signatories' => true],
     ]))->assertCreated();
 
-    $fourth = DB::table('school_terms')->where('name', 'Q4')->value('id');
+    $third = DB::table('school_terms')->join('school_years', 'school_years.id', '=', 'school_terms.school_year_id')->where('school_years.name', '2027-2028')->where('school_terms.term_no', 3)->value('school_terms.id');
 
-    expect(DB::table('report_signatories')->where('term_id', $fourth)->value('name'))->toBe('Latest');
+    expect(DB::table('report_signatories')->where('term_id', $third)->value('name'))->toBe('Latest');
 });
 
 it('copies section names one grade up, without adviser or room, and drops Grade 12', function () {
@@ -275,9 +287,9 @@ it('copies section names one grade up, without adviser or room, and drops Grade 
     $adviserId = DB::table('teachers')->insertGetId(['first_name' => 'A', 'last_name' => 'B']);
 
     DB::table('sections')->insert([
-        ['school_year_id' => $this->yearId, 'grade_level_id' => gradeLevelId(7), 'track_id' => null, 'name' => 'Honesty', 'adviser_id' => $adviserId, 'home_room_id' => $roomId, 'class_size' => 40],
-        ['school_year_id' => $this->yearId, 'grade_level_id' => gradeLevelId(11), 'track_id' => $trackId, 'name' => 'Rizal', 'adviser_id' => null, 'home_room_id' => null, 'class_size' => null],
-        ['school_year_id' => $this->yearId, 'grade_level_id' => gradeLevelId(12), 'track_id' => $trackId, 'name' => 'Bonifacio', 'adviser_id' => null, 'home_room_id' => null, 'class_size' => null],
+        ['school_year_id' => $this->yearId, 'grade_level_id' => gradeLevelId(7), 'track_id' => null, 'name' => 'Honesty', 'adviser_id' => $adviserId, 'home_room_id' => $roomId],
+        ['school_year_id' => $this->yearId, 'grade_level_id' => gradeLevelId(11), 'track_id' => $trackId, 'name' => 'Rizal', 'adviser_id' => null, 'home_room_id' => null],
+        ['school_year_id' => $this->yearId, 'grade_level_id' => gradeLevelId(12), 'track_id' => $trackId, 'name' => 'Bonifacio', 'adviser_id' => null, 'home_room_id' => null],
     ]);
 
     $this->postJson('/api/school-years', newYear([
@@ -292,16 +304,15 @@ it('copies section names one grade up, without adviser or room, and drops Grade 
         ->and($copied['Honesty']->grade_level_id)->toBe(gradeLevelId(8))
         ->and($copied['Honesty']->adviser_id)->toBeNull()
         ->and($copied['Honesty']->home_room_id)->toBeNull()
-        ->and($copied['Honesty']->class_size)->toBeNull()
         ->and($copied['Rizal']->grade_level_id)->toBe(gradeLevelId(12))
         ->and($copied['Rizal']->track_id)->toBe($trackId);
 });
 
 it('renames and re-dates terms in calendar settings', function () {
     $this->putJson("/api/school-years/{$this->yearId}", currentYearAsInput($this, [
-        ['name' => 'Term One', 'start_date' => '2026-06-15', 'end_date' => '2026-09-15'],
-        ['name' => 'Second Term', 'start_date' => '2026-09-16', 'end_date' => '2026-12-15'],
-        ['name' => 'Third Term', 'start_date' => '2027-01-04', 'end_date' => '2027-03-31'],
+        ['name' => 'Term One', 'start_date' => '2026-06-01', 'end_date' => '2026-09-02'],
+        ['name' => 'Second Term', 'start_date' => '2026-09-07', 'end_date' => '2026-12-11'],
+        ['name' => 'Third Term', 'start_date' => '2027-01-04', 'end_date' => '2027-04-09'],
     ]))
         ->assertOk()
         ->assertJsonPath('data.terms.0.name', 'Term One')
@@ -322,12 +333,21 @@ it('can save the same year without tripping over its own name and dates', functi
 });
 
 it('adds a term at the end', function () {
+    $this->putJson("/api/school-years/{$this->yearId}", currentYearAsInput($this, TWO_TERMS))->assertOk()->assertJsonPath('data.term_count', 2);
+
     $this->putJson("/api/school-years/{$this->yearId}", currentYearAsInput($this, [
-        ['name' => 'First', 'start_date' => '2026-06-01', 'end_date' => '2026-08-15'],
-        ['name' => 'Second', 'start_date' => '2026-08-16', 'end_date' => '2026-10-31'],
-        ['name' => 'Third', 'start_date' => '2026-11-01', 'end_date' => '2027-01-15'],
-        ['name' => 'Fourth', 'start_date' => '2027-01-16', 'end_date' => '2027-03-31'],
-    ]))->assertOk()->assertJsonPath('data.term_count', 4)->assertJsonPath('data.terms.3.term_no', 4);
+        ...TWO_TERMS,
+        ['name' => 'Third', 'start_date' => '2027-01-04', 'end_date' => '2027-04-09'],
+    ]))->assertOk()->assertJsonPath('data.term_count', 3)->assertJsonPath('data.terms.2.term_no', 3);
+});
+
+it('says 4 quarters of 68 to 70 school days do not fit in one school year (Nov 25, 2026)', function () {
+    $this->putJson("/api/school-years/{$this->yearId}", currentYearAsInput($this, [
+        ['name' => 'First', 'start_date' => '2026-06-01', 'end_date' => '2026-09-04'],
+        ['name' => 'Second', 'start_date' => '2026-09-07', 'end_date' => '2026-12-11'],
+        ['name' => 'Third', 'start_date' => '2027-01-04', 'end_date' => '2027-04-09'],
+        ['name' => 'Fourth', 'start_date' => '2027-04-12', 'end_date' => '2027-05-31'],
+    ]))->assertUnprocessable()->assertJsonValidationErrors(['end_date' => 'Too short: this school year has 225 school days, but 4 terms']);
 });
 
 it('blocks removing the active term', function () {
@@ -396,7 +416,7 @@ it('can activate the term that is already active', function () {
 it('deletes a mistaken year together with its copied setup', function () {
     addSubject($this->yearId, 'Math 7');
     $patternId = DB::table('day_patterns')->insertGetId([
-        'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'WHOLE_DAY', 'name' => 'Friday', 'days' => '{5}',
+        'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'AM', 'name' => 'Friday', 'days' => '{5}',
     ]);
     DB::table('time_slots')->insert([
         'day_pattern_id' => $patternId, 'period_no' => 1, 'start_time' => '07:00', 'end_time' => '07:40',

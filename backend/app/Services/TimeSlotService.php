@@ -127,13 +127,21 @@ class TimeSlotService
     }
 
     /**
-     * Fills an empty bell schedule from a preset, all rows or none.
+     * Fills a bell schedule from a preset, all rows or none. Rows already there are replaced
+     * (Nov 25, 2026: the rows follow the first and last period times), but only when no class is
+     * placed on them, so no schedule is lost.
      *
      * @param  array<int, array<string, mixed>>  $slots
      */
     public function addSlots(DayPattern $pattern, array $slots, User $admin): void
     {
         DB::transaction(function () use ($pattern, $slots, $admin) {
+            $classes = $pattern->timeSlots->sum(fn (TimeSlot $slot) => $this->entriesInSlot($slot, ['draft', 'rejected', 'pending', 'approved'])->count());
+            if ($classes > 0) {
+                throw ValidationException::withMessages(['slots' => "{$pattern->name} already has {$classes} ".($classes === 1 ? 'class' : 'classes').' placed on its periods. Move or remove them on the schedule first, then use a preset again.']);
+            }
+            $pattern->timeSlots()->delete();
+
             foreach ($slots as $data) {
                 $pattern->timeSlots()->create($this->slotValues($data, $pattern));
             }

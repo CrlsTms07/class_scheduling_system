@@ -38,11 +38,10 @@ function sectionBody(array $overrides = []): array
     return [
         'grade_level_id' => sectionGradeId(7),
         'name' => 'Honesty',
-        'shift' => 'WHOLE_DAY',
+        'shift' => 'AM',
         'track_id' => null,
         'adviser_id' => array_key_exists('adviser_id', $overrides) ? null : DB::table('teachers')->insertGetId(['first_name' => 'Adviser', 'last_name' => uniqid()]),
         'home_room_id' => test()->roomId,
-        'class_size' => null,
         ...$overrides,
     ];
 }
@@ -76,10 +75,10 @@ it('lets a Chairperson manage the sections of their own grade levels only', func
     $this->getJson("/api/school-years/{$this->yearId}/sections")->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $own);
     $this->getJson("/api/school-years/{$this->yearId}/section-options")->assertOk()->assertJsonCount(1, 'data.grade_levels');
     $this->postJson("/api/school-years/{$this->yearId}/sections", sectionBody())->assertCreated();
-    $this->postJson("/api/school-years/{$this->yearId}/sections", sectionBody(['grade_level_id' => sectionGradeId(8), 'name' => 'Faith']))->assertForbidden();
+    $this->postJson("/api/school-years/{$this->yearId}/sections", sectionBody(['grade_level_id' => sectionGradeId(8), 'shift' => 'PM', 'name' => 'Faith']))->assertForbidden();
     $this->putJson("/api/sections/{$own}", sectionBody(['name' => 'Renamed']))->assertOk();
-    $this->putJson("/api/sections/{$own}", sectionBody(['grade_level_id' => sectionGradeId(8)]))->assertForbidden();
-    $this->putJson("/api/sections/{$other}", sectionBody(['grade_level_id' => sectionGradeId(8)]))->assertForbidden();
+    $this->putJson("/api/sections/{$own}", sectionBody(['grade_level_id' => sectionGradeId(8), 'shift' => 'PM']))->assertForbidden();
+    $this->putJson("/api/sections/{$other}", sectionBody(['grade_level_id' => sectionGradeId(8), 'shift' => 'PM']))->assertForbidden();
     $this->deleteJson("/api/sections/{$other}")->assertForbidden();
     $this->deleteJson("/api/sections/{$own}")->assertOk();
 });
@@ -93,13 +92,12 @@ it('keeps teachers out of section management', function () {
 
 it('creates a JHS section with adviser, room and class size, and writes an audit log', function () {
     $this->postJson("/api/school-years/{$this->yearId}/sections", sectionBody([
-        'adviser_id' => $this->teacherId, 'home_room_id' => $this->roomId, 'class_size' => 40,
+        'adviser_id' => $this->teacherId, 'home_room_id' => $this->roomId,
     ]))
         ->assertCreated()
         ->assertJsonPath('data.label', 'Grade 7 – Honesty')
         ->assertJsonPath('data.adviser', 'Ana Reyes')
         ->assertJsonPath('data.home_room', 'Main – 101')
-        ->assertJsonPath('data.class_size', 40)
         ->assertJsonPath('data.locked_reason', null);
 
     expect(DB::table('audit_logs')->where('table_name', 'sections')->where('action', 'create')->exists())->toBeTrue();
@@ -124,12 +122,12 @@ it('keeps the strand of a Senior High section, and refuses one for Junior High',
         ->assertJsonValidationErrors(['strand' => 'Only Senior High sections have a strand.']);
 });
 
-it('allows the part-time shift for Senior High only', function () {
+it('allows the Mid-Day Session for Senior High only', function () {
     $this->postJson("/api/school-years/{$this->yearId}/sections", sectionBody(['grade_level_id' => sectionGradeId(11), 'shift' => 'PART_TIME', 'name' => 'Part', 'track_id' => $this->trackId, 'strand' => 'STEM']))
         ->assertCreated();
     $this->postJson("/api/school-years/{$this->yearId}/sections", sectionBody(['shift' => 'PART_TIME', 'name' => 'Junior Part']))
         ->assertUnprocessable()
-        ->assertJsonValidationErrors(['shift' => 'The part-time shift is for Senior High only.']);
+        ->assertJsonValidationErrors(['shift' => 'The Mid-Day Session is for Senior High only.']);
 });
 
 it('takes a co-adviser, who may advise another section', function () {
@@ -203,10 +201,8 @@ it('rejects bad sections', function (callable $change, string $field) {
     'name taken in the grade' => [fn ($test) => ['name' => 'taken'], 'name'],
     'unknown grade' => [fn ($test) => ['grade_level_id' => 999], 'grade_level_id'],
     'unknown shift' => [fn ($test) => ['shift' => 'NIGHT'], 'shift'],
-    'negative class size' => [fn ($test) => ['class_size' => -1], 'class_size'],
     'track on a JHS section' => [fn ($test) => ['track_id' => $test->trackId], 'track_id'],
     'no adviser' => [fn ($test) => ['adviser_id' => null], 'adviser_id'],
-    'no room' => [fn ($test) => ['home_room_id' => null], 'home_room_id'],
     'Senior High without a track' => [fn ($test) => ['grade_level_id' => sectionGradeId(11), 'strand' => 'STEM'], 'track_id'],
     'Senior High without a strand' => [fn ($test) => ['grade_level_id' => sectionGradeId(11), 'track_id' => $test->trackId, 'strand' => '  '], 'strand'],
 ]);
@@ -214,13 +210,15 @@ it('rejects bad sections', function (callable $change, string $field) {
 it('says which required field is missing, in plain words', function () {
     $this->postJson("/api/school-years/{$this->yearId}/sections", sectionBody(['adviser_id' => null, 'home_room_id' => null]))
         ->assertUnprocessable()
-        ->assertJsonValidationErrors(['adviser_id' => 'Choose the adviser of this section.', 'home_room_id' => 'Choose the room of this section.']);
+        ->assertJsonValidationErrors(['adviser_id' => 'Choose the adviser of this section.'])
+        // No room on the section form any more (Nov 30, 2026).
+        ->assertJsonMissingValidationErrors(['home_room_id']);
 });
 
 it('allows the same name in another grade or another school year', function () {
     insertSection($this, ['name' => 'Honesty']);
 
-    $this->postJson("/api/school-years/{$this->yearId}/sections", sectionBody(['grade_level_id' => sectionGradeId(8)]))
+    $this->postJson("/api/school-years/{$this->yearId}/sections", sectionBody(['grade_level_id' => sectionGradeId(8), 'shift' => 'PM']))
         ->assertCreated();
 });
 
@@ -246,9 +244,8 @@ it('refuses non-teaching or inactive personnel as adviser', function (array $tea
 it('saves a section without tripping over its own name or adviser', function () {
     $sectionId = insertSection($this, ['name' => 'Honesty', 'adviser_id' => $this->teacherId]);
 
-    $this->putJson("/api/sections/{$sectionId}", sectionBody(['adviser_id' => $this->teacherId, 'class_size' => 35]))
-        ->assertOk()
-        ->assertJsonPath('data.class_size', 35);
+    $this->putJson("/api/sections/{$sectionId}", sectionBody(['adviser_id' => $this->teacherId]))
+        ->assertOk();
 });
 
 it('deletes a section with no work on it', function () {
@@ -271,17 +268,17 @@ describe('once a section has teacher loading', function () {
     });
 
     it('cannot change grade or shift', function () {
-        $this->putJson("/api/sections/{$this->sectionId}", sectionBody(['grade_level_id' => sectionGradeId(8), 'name' => 'Existing']))
+        $this->putJson("/api/sections/{$this->sectionId}", sectionBody(['grade_level_id' => sectionGradeId(8), 'shift' => 'PM', 'name' => 'Existing']))
             ->assertUnprocessable()
             ->assertJsonValidationErrors('grade_level_id');
-        $this->putJson("/api/sections/{$this->sectionId}", sectionBody(['shift' => 'AM', 'name' => 'Existing']))
+        $this->putJson("/api/sections/{$this->sectionId}", sectionBody(['shift' => 'PM', 'name' => 'Existing']))
             ->assertUnprocessable()
             ->assertJsonValidationErrors('shift');
     });
 
     it('can still change name, adviser, room and class size', function () {
         $this->putJson("/api/sections/{$this->sectionId}", sectionBody([
-            'name' => 'Renamed', 'adviser_id' => $this->teacherId, 'home_room_id' => $this->roomId, 'class_size' => 30,
+            'name' => 'Renamed', 'adviser_id' => $this->teacherId, 'home_room_id' => $this->roomId,
         ]))->assertOk()->assertJsonPath('data.name', 'Renamed');
     });
 
@@ -370,4 +367,12 @@ it('adds a track once', function () {
     $this->postJson('/api/tracks', ['name' => 'TechPro'])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('name');
+});
+
+it('keeps Grades 7 and 9 in the AM Session and Grades 8 and 10 in the PM Session (Nov 30, 2026)', function () {
+    $this->postJson("/api/school-years/{$this->yearId}/sections", sectionBody(['grade_level_id' => sectionGradeId(8), 'name' => 'Morning Eight']))
+        ->assertUnprocessable()->assertJsonValidationErrors(['shift' => 'Grade 8 sections are in the PM Session.']);
+    $this->postJson("/api/school-years/{$this->yearId}/sections", sectionBody(['shift' => 'PM', 'name' => 'Afternoon Seven']))
+        ->assertUnprocessable()->assertJsonValidationErrors(['shift' => 'Grade 7 sections are in the AM Session.']);
+    $this->postJson("/api/school-years/{$this->yearId}/sections", sectionBody(['grade_level_id' => sectionGradeId(10), 'shift' => 'PM', 'name' => 'Afternoon Ten']))->assertCreated();
 });

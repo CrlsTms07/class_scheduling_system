@@ -55,6 +55,7 @@ class ScheduleReportService
             ->join('sections', 'sections.id', '=', 'section_subjects.section_id')
             ->where('section_subjects.term_id', $term->id)
             ->whereIn('sections.grade_level_id', $scope)
+            ->whereNotNull('section_subjects.teacher_id')
             ->pluck('section_subjects.teacher_id')
             ->unique();
 

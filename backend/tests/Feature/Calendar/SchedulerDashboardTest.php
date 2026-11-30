@@ -52,7 +52,7 @@ beforeEach(function () {
         'start_date' => '2026-06-01', 'end_date' => '2026-09-30', 'is_active' => true,
     ]);
     $patternId = DB::table('day_patterns')->insertGetId([
-        'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'WHOLE_DAY', 'name' => 'Monday – Friday', 'days' => '{1,2,3,4,5}',
+        'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'AM', 'name' => 'Monday – Friday', 'days' => '{1,2,3,4,5}',
     ]);
     DB::table('time_slots')->insert([
         'day_pattern_id' => $patternId, 'period_no' => 1, 'label' => null, 'start_time' => '07:00', 'end_time' => '07:45', 'is_break' => false,
@@ -148,10 +148,10 @@ it('gives the Admin the same steps, for every grade level', function () {
 it('lists the steps in the order of the Setup menu', function () {
     $steps = collect($this->actingAs(User::factory()->create()->assignRole('super_admin'))->getJson($this->url)->json('data.steps'));
 
-    // Each step needs only the ones before it: a section needs its adviser and its room.
-    expect($steps->pluck('key')->all())->toBe(['teachers', 'subjects', 'rooms', 'sections', 'loading', 'plot'])
-        ->and($steps[2]['counts'])->toHaveKeys(['rooms', 'buildings'])
-        ->and($steps[3]['counts'])->toHaveKeys(['sections', 'without_adviser', 'without_room']);
+    // Sections before Rooms & Buildings (Nov 25, 2026): a room can be added from the section form.
+    expect($steps->pluck('key')->all())->toBe(['teachers', 'subjects', 'sections', 'rooms', 'loading', 'plot'])
+        ->and($steps[2]['counts'])->toHaveKeys(['sections', 'without_adviser', 'without_room'])
+        ->and($steps[3]['counts'])->toHaveKeys(['rooms', 'buildings']);
 });
 
 it('needs a sign-in', function () {

@@ -37,7 +37,7 @@ function subjectBody(array $overrides = []): array
         'level' => 'JHS',
         'track_id' => null,
         'term_no' => null,
-        'code' => null,
+        'code' => 'SUBJ',
         'name' => 'Mathematics 7',
         'subject_type' => 'core',
         'minutes_per_week' => 225,
@@ -81,14 +81,12 @@ it('adds a subject to the school year and writes an audit log', function () {
     expect(DB::table('audit_logs')->where('table_name', 'subjects')->where('action', 'create')->exists())->toBeTrue();
 });
 
-it('keeps Homeroom Guidance as 60 minutes and priority', function () {
-    $this->postJson("/api/school-years/{$this->yearId}/subjects", subjectBody([
-        'name' => 'Homeroom Guidance', 'minutes_per_week' => 60, 'is_priority' => true, 'subject_type' => 'other',
-    ]))->assertCreated();
-
-    $this->getJson("/api/school-years/{$this->yearId}/subjects")
-        ->assertJsonPath('data.0.minutes_per_week', 60)
-        ->assertJsonPath('data.0.is_priority', true);
+it('refuses Homeroom Guidance on the Subjects page: HGP is set in the Schedule Plotter (Dec 1, 2026)', function () {
+    foreach (['Homeroom Guidance', 'homeroom', 'HGP'] as $name) {
+        $this->postJson("/api/school-years/{$this->yearId}/subjects", subjectBody(['name' => $name]))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['name' => 'made in the Schedule Plotter']);
+    }
 });
 
 describe('grade-level scope', function () {
@@ -339,4 +337,10 @@ describe('name only (beneficiary review, Nov 21, 2026)', function () {
 
         expect(DB::table('subjects')->where('id', $id)->value('grade_level_id'))->toBe(subjectGrade(7));
     });
+});
+
+it('needs the code of every subject (Nov 25, 2026)', function () {
+    $this->postJson("/api/school-years/{$this->yearId}/subjects", subjectBody(['code' => null]))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['code' => 'Type the code of this subject, like MATH7 or GEN-MATH.']);
 });

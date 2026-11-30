@@ -19,7 +19,7 @@ beforeEach(function () {
         'start_date' => '2026-06-01', 'end_date' => '2026-09-30', 'is_active' => true,
     ]);
     $this->patternId = DB::table('day_patterns')->insertGetId([
-        'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'WHOLE_DAY',
+        'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'AM',
         'name' => 'Monday – Thursday', 'days' => '{1,2,3,4}',
     ]);
     $this->firstSlotId = DB::table('time_slots')->insertGetId([
@@ -34,7 +34,7 @@ function period(array $overrides = []): array
 
 function pattern(array $overrides = []): array
 {
-    return ['level' => 'JHS', 'shift' => 'WHOLE_DAY', 'name' => 'Friday', 'days' => [5], ...$overrides];
+    return ['level' => 'JHS', 'shift' => 'AM', 'name' => 'Friday', 'days' => [5], ...$overrides];
 }
 
 /** Puts one schedule entry of Grade 7 Honesty on Monday 7:00–7:45, the first slot. */
@@ -82,7 +82,7 @@ it('lists bell schedules with their periods, minutes and days', function () {
 });
 
 it('creates a bell schedule and sorts its days', function () {
-    $this->postJson("/api/school-years/{$this->yearId}/day-patterns", pattern(['shift' => 'AM', 'days' => [3, 1]]))
+    $this->postJson("/api/school-years/{$this->yearId}/day-patterns", pattern(['shift' => 'PM', 'days' => [3, 1]]))
         ->assertCreated()
         ->assertJsonPath('data.days', [1, 3]);
 
@@ -105,7 +105,7 @@ it('rejects bad bell schedules', function (array $overrides, string $field) {
 ]);
 
 it('allows the same day on another level or shift', function () {
-    $this->postJson("/api/school-years/{$this->yearId}/day-patterns", pattern(['days' => [1], 'shift' => 'AM']))->assertCreated();
+    $this->postJson("/api/school-years/{$this->yearId}/day-patterns", pattern(['days' => [1], 'shift' => 'PM']))->assertCreated();
     $this->postJson("/api/school-years/{$this->yearId}/day-patterns", pattern(['days' => [1], 'level' => 'SHS']))->assertCreated();
 });
 
@@ -121,9 +121,9 @@ it('copies a bell schedule with its periods and breaks to another shift', functi
         'day_pattern_id' => $this->patternId, 'label' => 'Recess', 'start_time' => '07:45', 'end_time' => '08:05', 'is_break' => true,
     ]);
 
-    $this->postJson("/api/day-patterns/{$this->patternId}/copy", pattern(['shift' => 'AM', 'name' => 'Monday – Thursday', 'days' => [1, 2, 3, 4]]))
+    $this->postJson("/api/day-patterns/{$this->patternId}/copy", pattern(['shift' => 'PM', 'name' => 'Monday – Thursday', 'days' => [1, 2, 3, 4]]))
         ->assertCreated()
-        ->assertJsonPath('data.shift', 'AM')
+        ->assertJsonPath('data.shift', 'PM')
         ->assertJsonCount(2, 'data.slots')
         ->assertJsonPath('data.slots.1.label', 'Recess');
 
@@ -292,7 +292,7 @@ describe('once a section has schedules on it', function () {
 
     it('does not lock a bell schedule of another shift', function () {
         $otherPattern = DB::table('day_patterns')->insertGetId([
-            'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'AM', 'name' => 'Monday', 'days' => '{1}',
+            'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'PM', 'name' => 'Monday', 'days' => '{1}',
         ]);
 
         $this->deleteJson("/api/day-patterns/{$otherPattern}")->assertOk();
@@ -304,7 +304,7 @@ it('lets a Chairperson manage the Junior High bell schedules only', function () 
     $chair->gradeLevels()->sync(DB::table('grade_levels')->where('grade', 7)->pluck('id'));
     $this->actingAs($chair);
     $senior = DB::table('day_patterns')->insertGetId([
-        'school_year_id' => $this->yearId, 'level' => 'SHS', 'shift' => 'WHOLE_DAY', 'name' => 'Monday – Friday', 'days' => '{1,2,3,4,5}',
+        'school_year_id' => $this->yearId, 'level' => 'SHS', 'shift' => 'AM', 'name' => 'Monday – Friday', 'days' => '{1,2,3,4,5}',
     ]);
 
     $listed = $this->getJson("/api/school-years/{$this->yearId}/day-patterns")->assertOk()->json('data');

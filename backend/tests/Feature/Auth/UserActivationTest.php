@@ -152,3 +152,25 @@ describe('grade-level scope', function () {
         expect(Section::visibleTo($teacher)->count())->toBe(0);
     });
 });
+
+describe('the department of the teacher (Nov 25, 2026)', function () {
+    it('saves the department on the linked teacher record', function () {
+        $teacher = DB::table('teachers')->insertGetId(['first_name' => 'Ana', 'last_name' => 'Reyes']);
+        $department = DB::table('departments')->insertGetId(['name' => 'Department of Science', 'level' => 'JHS']);
+
+        $this->actingAs($this->admin)->putJson("/api/users/{$this->pending->id}/activation", [
+            'role' => 'teacher', 'grade_level_ids' => [], 'teacher_id' => $teacher, 'department_id' => $department,
+        ])->assertOk();
+
+        expect(DB::table('teachers')->where('id', $teacher)->value('department_id'))->toBe($department)
+            ->and(collect($this->getJson('/api/users/access-options')->json('data.departments'))->pluck('name'))->toContain('Department of Science');
+    });
+
+    it('needs the teacher record first, since the department is kept on it', function () {
+        $department = DB::table('departments')->insertGetId(['name' => 'Department of Science', 'level' => 'JHS']);
+
+        $this->actingAs($this->admin)->putJson("/api/users/{$this->pending->id}/activation", [
+            'role' => 'teacher', 'grade_level_ids' => [], 'teacher_id' => null, 'department_id' => $department,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['department_id' => 'Choose the teacher record first']);
+    });
+});

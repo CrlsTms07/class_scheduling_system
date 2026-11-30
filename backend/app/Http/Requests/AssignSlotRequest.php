@@ -28,6 +28,8 @@ class AssignSlotRequest extends FormRequest
             'room_id' => [Rule::requiredIf(fn () => ! $this->route('timeSlot')?->is_async), 'nullable', 'integer', Rule::exists('rooms', 'id')->where('is_active', true)],
             'days' => ['required', 'array', 'min:1'],
             'days.*' => ['integer', 'distinct', 'between:1,5'],
+            // Homeroom Guidance in a longer period: its first or its last minutes (Nov 25, 2026).
+            'homeroom_hour' => ['nullable', Rule::in(['first', 'last'])],
         ];
     }
 

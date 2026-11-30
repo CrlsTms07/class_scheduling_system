@@ -114,7 +114,8 @@ it('needs the department of every teacher', function () {
 });
 
 it('saves department and designation, which are required', function () {
-    $departmentId = $this->postJson('/api/personnel-options/departments', ['name' => 'Math', 'level' => 'JHS'])->assertCreated()->json('data.id');
+    // The Admin keeps the list of departments (Nov 25, 2026); the Chairperson chooses from it.
+    $departmentId = DB::table('departments')->insertGetId(['name' => 'Math', 'level' => 'JHS']);
     $designationId = DB::table('designations')->where('name', 'Teacher I')->value('id');
 
     $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['department_id' => $departmentId, 'designation_id' => $designationId]))->assertCreated();
@@ -129,6 +130,7 @@ it('saves department and designation, which are required', function () {
 });
 
 it('renames a department in place, and refuses a name already in the list', function () {
+    $this->actingAs(User::factory()->create()->assignRole('super_admin'));
     $math = $this->postJson('/api/personnel-options/departments', ['name' => 'Filipno', 'level' => 'JHS'])->assertCreated()->json('data.id');
     $this->postJson('/api/personnel-options/departments', ['name' => 'Science', 'level' => 'JHS'])->assertCreated();
 
@@ -295,11 +297,18 @@ describe('departments of each level (Nov 21, 2026)', function () {
             ->and($teachers['Senior']['can_edit'])->toBeFalse();
     });
 
-    it('adds a department to the own level of the Master Teacher, and lets the same name live in each level', function () {
+    it('lets only the Admin add, rename or delete a department (Nov 25, 2026)', function () {
         $this->actingAs($this->master);
 
-        $this->postJson('/api/personnel-options/departments', ['name' => 'Department of Mathematics'])->assertCreated()->assertJsonPath('data.level', 'SHS');
+        $this->postJson('/api/personnel-options/departments', ['name' => 'Department of Mathematics'])
+            ->assertForbidden()->assertJsonPath('message', 'Only the Admin changes the list of departments, in Users & Roles.');
         $this->putJson("/api/personnel-options/departments/{$this->mathJhs}", ['name' => 'Math'])->assertForbidden();
+        $this->deleteJson("/api/personnel-options/departments/{$this->mathJhs}")->assertForbidden();
+        // Designations are still kept by the Chairperson and the Master Teacher.
+        $this->postJson('/api/personnel-options/designations', ['name' => 'Teacher IV'])->assertCreated();
+
+        $this->actingAs(User::factory()->create()->assignRole('super_admin'));
+        $this->postJson('/api/personnel-options/departments', ['name' => 'Department of Mathematics', 'level' => 'SHS'])->assertCreated()->assertJsonPath('data.level', 'SHS');
     });
 
     it('asks the Admin to choose the level of a new department', function () {

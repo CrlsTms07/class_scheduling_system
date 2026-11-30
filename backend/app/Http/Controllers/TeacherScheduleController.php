@@ -38,6 +38,9 @@ class TeacherScheduleController extends Controller
                 return [
                     'section_id' => $isVisible ? $first->section_id : null,
                     'section' => $first->section->labelFor($viewer),
+                    // The grade badge on the teacher's days (Nov 27, 2026).
+                    'section_name' => $isVisible ? $first->section->name : null,
+                    'grade' => $isVisible ? $first->section->gradeLevel?->grade : null,
                     'subject' => $isVisible ? $first->sectionSubject?->subject?->name : null,
                     'minutes_per_week' => $group->sum(fn (ScheduleEntry $entry) => ScheduleFormat::minutesBetween($entry->start_time, $entry->end_time)),
                     'meetings' => $group->map(fn (ScheduleEntry $entry) => [

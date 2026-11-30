@@ -50,22 +50,22 @@ class ShsScheduleSeeder extends Seeder
     }
 
     /**
-     * A whole-day Senior High bell schedule, Monday to Friday, with the blocks. Skipped when such a
+     * A Senior High AM-session bell schedule, Monday to Friday, with the blocks. Skipped when such a
      * bell schedule already has periods, or another one already has these days.
      */
     private function blocks(int $yearId): void
     {
         $pattern = DB::table('day_patterns')
-            ->where(['school_year_id' => $yearId, 'level' => 'SHS', 'shift' => 'WHOLE_DAY', 'name' => self::PATTERN_NAME])
+            ->where(['school_year_id' => $yearId, 'level' => 'SHS', 'shift' => 'AM', 'name' => self::PATTERN_NAME])
             ->first();
 
         if (! $pattern) {
             $taken = DB::table('day_patterns')
-                ->where(['school_year_id' => $yearId, 'level' => 'SHS', 'shift' => 'WHOLE_DAY'])
+                ->where(['school_year_id' => $yearId, 'level' => 'SHS', 'shift' => 'AM'])
                 ->get()
                 ->contains(fn ($other) => array_intersect(self::DAYS, array_map('intval', explode(',', trim($other->days, '{}')))) !== []);
             if ($taken) {
-                $this->command?->warn('Senior High (whole day) already has a bell schedule for some of Monday to Friday: the blocks were not added. Use "Use the Senior High blocks" on Class Hours for an empty one.');
+                $this->command?->warn('Senior High (AM session) already has a bell schedule for some of Monday to Friday: the blocks were not added. Use "Use the Senior High blocks" on Class Hours for an empty one.');
 
                 return;
             }
@@ -73,7 +73,7 @@ class ShsScheduleSeeder extends Seeder
             $patternId = DB::table('day_patterns')->insertGetId([
                 'school_year_id' => $yearId,
                 'level' => 'SHS',
-                'shift' => 'WHOLE_DAY',
+                'shift' => 'AM',
                 'name' => self::PATTERN_NAME,
                 'days' => '{'.implode(',', self::DAYS).'}',
             ]);
@@ -99,7 +99,7 @@ class ShsScheduleSeeder extends Seeder
             ]);
         }
 
-        $this->command?->info('Added the Senior High blocks (Monday – Friday, whole day).');
+        $this->command?->info('Added the Senior High blocks (Monday – Friday, AM session).');
     }
 
     /** The Grade 11 subjects, as Senior High subjects of the year. Existing names are left as they are. */

@@ -45,6 +45,8 @@ class PlotterService
                 // The hours its shift may use, for the check of a typed time (null: no limit).
                 'shift_window' => \App\Support\ShiftHours::window($section->gradeLevel->level, (string) $section->shift),
                 'adviser' => $section->adviser?->printedName(),
+                // "Add HGP" starts with the adviser as its teacher (Nov 26, 2026).
+                'adviser_id' => $section->adviser_id,
                 'home_room_id' => $section->home_room_id,
             ],
             'status' => $status,
@@ -102,6 +104,8 @@ class PlotterService
 
     private function patterns(Section $section)
     {
+        $homeroom = app(HomeroomTimeService::class)->forGrade($section->school_year_id, $section->grade_level_id);
+
         return DayPattern::forSection($section)
             ->with('timeSlots')
             ->orderBy('id')
@@ -110,6 +114,8 @@ class PlotterService
                 'id' => $pattern->id,
                 'name' => $pattern->name,
                 'days' => $pattern->day_numbers,
+                // The grade's fixed HGP time when it falls on this schedule's days (Nov 30, 2026).
+                'homeroom' => in_array($homeroom['day'] ?? 0, $pattern->day_numbers, true) ? $homeroom : null,
                 'slots' => $pattern->timeSlots->map(fn ($slot) => [
                     'id' => $slot->id,
                     'period_no' => $slot->period_no,
@@ -172,7 +178,8 @@ class PlotterService
                 // The MATATAG weekly target, a guide only (config/curriculum.php, Nov 21, 2026).
                 'target' => Curriculum::targetFor($loading->subject->name, $level),
                 'days_placed' => (int) ($days[$loading->id] ?? 0),
-                'teacher' => $loading->teacher->printedName(),
+                // No teacher yet in step 2 of the Schedule Plotter (Nov 29, 2026).
+                'teacher' => $loading->teacher?->printedName(),
             ])
             ->values();
     }

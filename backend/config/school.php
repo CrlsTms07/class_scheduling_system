@@ -32,6 +32,18 @@ return [
     // 2026): 40 in Junior High, 60 in Senior High. Going over is a red flag.
     'homeroom_minutes' => ['JHS' => 40, 'SHS' => 60],
 
+    // The fixed HGP day and time of a new school year, by grade: [day (1 = Monday), start, end]
+    // (team decision, Nov 30, 2026). They are changed, added or removed in the Schedule Plotter.
+    'homeroom_times' => [
+        7 => [5, '11:40', '12:20'],
+        9 => [5, '11:40', '12:20'],
+        11 => [1, '07:00', '08:00'],
+    ],
+
+    // The session of each Junior High grade (team decision, Nov 30, 2026): Grades 7 and 9 in the
+    // morning, Grades 8 and 10 in the afternoon. Senior High grades choose theirs.
+    'grade_sessions' => [7 => 'AM', 8 => 'PM', 9 => 'AM', 10 => 'PM'],
+
     // Senior High block schedule (team decision, Nov 22, 2026, from the Master Teacher's class
     // program): 120-minute face-to-face blocks, a recess, a lunch and a 90-minute asynchronous
     // session. "Use the Senior High blocks" on Class Hours and the ShsScheduleSeeder fill a bell
@@ -39,20 +51,28 @@ return [
     'shs_blocks' => [
         ['label' => null, 'start_time' => '06:00', 'end_time' => '08:00', 'is_break' => false, 'is_async' => false],
         ['label' => null, 'start_time' => '08:00', 'end_time' => '10:00', 'is_break' => false, 'is_async' => false],
-        ['label' => 'Recess', 'start_time' => '10:00', 'end_time' => '10:20', 'is_break' => true, 'is_async' => false],
+        ['label' => 'BREAK', 'start_time' => '10:00', 'end_time' => '10:20', 'is_break' => true, 'is_async' => false],
         ['label' => null, 'start_time' => '10:20', 'end_time' => '12:20', 'is_break' => false, 'is_async' => false],
-        ['label' => 'Lunch', 'start_time' => '12:20', 'end_time' => '13:20', 'is_break' => true, 'is_async' => false],
+        ['label' => 'BREAK', 'start_time' => '12:20', 'end_time' => '13:20', 'is_break' => true, 'is_async' => false],
         ['label' => 'Asynchronous session', 'start_time' => '13:20', 'end_time' => '14:50', 'is_break' => false, 'is_async' => true],
     ],
     // A teacher teaches at most 6 hours a day (RA 4670, Magna Carta for Public School Teachers).
     // Going over is saved but flagged in amber (team decision, Nov 21, 2026).
     'teacher_day_minutes' => 360,
-    // The hours each Junior High shift may use (team decision, Nov 22, 2026): the class hours and the
-    // times typed while plotting must stay inside them. "from" or "to" null means no limit.
+    // The hours each session may use (team decisions, Nov 22 and Nov 25, 2026): the class hours and
+    // the times typed while plotting must stay inside them. "from" or "to" null means no limit, and a
+    // session not listed (the Senior High Mid-Shift) has no limit, since it depends on the teacher.
+    // Senior High face-to-face classes end by this time in the AM session (team decision, Nov 25, 2026):
+    // 12:20 – 1:20 PM is the BREAK, then the asynchronous session, like the official class program.
+    'shs_face_to_face_until' => ['AM' => '12:20'],
     'shift_hours' => [
         'JHS' => [
-            'AM' => ['from' => null, 'to' => '12:30'],
+            'AM' => ['from' => '06:00', 'to' => '12:20'],
             'PM' => ['from' => '12:20', 'to' => '18:30'],
+        ],
+        'SHS' => [
+            'AM' => ['from' => '06:00', 'to' => '15:00'],
+            'PM' => ['from' => '12:00', 'to' => '19:30'],
         ],
     ],
 ];

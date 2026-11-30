@@ -52,11 +52,8 @@ class PresetSlotsRequest extends FormRequest
                 return;
             }
 
-            if ($this->route('dayPattern')->timeSlots()->exists()) {
-                $validator->errors()->add('slots', 'This bell schedule already has periods. A preset is only for an empty one.');
-
-                return;
-            }
+            // A preset may also replace the rows (Nov 25, 2026), when no class is on them yet: the
+            // service checks that, in the same transaction as the change.
 
             if ($this->route('dayPattern')->level !== 'SHS' && collect($this->input('slots'))->contains(fn ($slot) => ! empty($slot['is_async']))) {
                 $validator->errors()->add('slots', 'Asynchronous sessions and the Senior High blocks are for Senior High bell schedules only.');
@@ -83,9 +80,10 @@ class PresetSlotsRequest extends FormRequest
             // Inside the hours of the shift (Junior High, Nov 22, 2026): said once, for the first row out.
             $pattern = $this->route('dayPattern');
             foreach ($this->input('slots') as $slot) {
-                $problem = ShiftHours::problem($pattern->level, $pattern->shift, $slot['start_time'], $slot['end_time']);
+                $problem = ShiftHours::problem($pattern->level, $pattern->shift, $slot['start_time'], $slot['end_time'])
+                    ?? (empty($slot['is_break']) && empty($slot['is_async']) ? ShiftHours::faceToFaceProblem($pattern->level, $pattern->shift, $slot['end_time']) : null);
                 if ($problem !== null) {
-                    $validator->errors()->add('slots', $problem.' Use fewer rows, shorter periods or an earlier start.');
+                    $validator->errors()->add('slots', $problem.' Change the first or last period time, or the minutes per period.');
                     break;
                 }
             }
