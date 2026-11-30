@@ -121,7 +121,7 @@ npm run test:e2e                  # Playwright; only against a throwaway databas
 - **Beneficiary review (team decisions, Nov 21, 2026, see `docs/client-notes.md` and
   `docs/paper/Update_Info for changes.pdf`):** no Excel import of any kind (schedules or master data; exports stay
   PDF and CSV). One process in one order on the Setup menu, the Dashboard and each page: 1 Teachers, 2 Subjects &
-  Class Hours, 3 Rooms & Buildings, 4 Sections (adviser and room required), 5 Teacher Loading, then Make the
+  Class Hours, 3 Sections (adviser and room required), 4 Rooms & Buildings (order since Nov 25, 2026), 5 Teacher Loading, then Make the
   schedule (Rooms moved before Sections, Nov 21, 2026, so each step needs only the ones before it) (the Setup Guide page, the separate setup
   checklist and the "How to make a schedule" page were removed). Teachers: department required, `employee_id`,
   no typed "most hours a week" or "name on printed forms" (printed names come from the record), and a 6th subject
@@ -150,6 +150,18 @@ npm run test:e2e                  # Playwright; only against a throwaway databas
   as 1 load (`teacher_load` view: `adviser_credit`, `loads`), so "Full load" and Overload count it. Teachers page:
   everyone sees every teacher with a Junior High / Senior High badge; a Chairperson edits Junior High teachers,
   the Master Teacher Senior High ones, the Admin all (`TeacherService::viewOnlyFor`).
+- **HGP and Class Hours (team decisions, Nov 26, 2026, see `docs/client-notes.md`):** Junior High AM Session ends at
+  12:20 PM; Junior High preset with one required BREAK and a preview; Senior High schedules have a usual HGP time
+  (`day_patterns.homeroom_day/start/end`, `PUT /day-patterns/{id}/homeroom`) that the plotter starts from; every Senior High
+  section without HGP is flagged (`homeroom_missing`, red), whatever its track.
+- **Teacher detail as a week by day (Nov 27, 2026).** Students were removed again (Nov 30, 2026).
+- **Nov 30, 2026 (see `docs/client-notes.md`):** fixed HGP times per grade (`homeroom_times`, `HomeroomTimeService`,
+  `/school-years/{id}/homeroom-times`), Grades 7/9 AM and 8/10 PM, no room on the section form, subjects with a mode
+  of learning, Rooms & Buildings department buttons, and `replace()` in `lib/dom.js` keeping a typed-in field focused.
+- **Schedule Plotter in three steps (team decisions, Nov 29, 2026, see `docs/client-notes.md`):** `/plotter` (1 section,
+  2 subjects and class hours, 3 teachers; `features/schedule/plotter/sections-step.js`, `steps.js`, `class-hours.js`); the
+  Schedule only shows; Teacher Loading and Class Hours pages removed; subjects may have no teacher until step 3
+  (`no_teacher` flag); loads on the Teachers list; searches on every setup page.
 - **Back-end:** migrations, seeders, auth, plotter, approvals and JHS Class Program PDF are done.
 - **Deployment:** Render (one Docker service for Laravel and the web app) with a Supabase database (Neon as a
   fallback). Steps, including
@@ -164,7 +176,8 @@ npm run test:e2e                  # Playwright; only against a throwaway databas
   (e.g. going back to 2 semesters) **without code changes**.
 - A **school year** has `term_count` (1–4) and `term_label` ("Term", "Semester",
   "Quarter"). Never hard-code "3" or the word "Term" in code or UI. Read them from the DB.
-- Every term has a name, a start date and an **end date**. Only one term is active.
+- Every term has a name, a start date and an **end date**, and lasts **68 to 70 school days** (Monday to
+  Friday; team decision, Nov 25, 2026). A school year is one year at most and must hold its terms. Only one term is active.
 - **Subjects are per school year** (`subjects.school_year_id`), so curriculum changes
   never alter past records. Tracks, rooms, buildings and teachers are reused across years.
 - **"Start New School Year" wizard** (Admin, one button on the Terms page):
@@ -185,12 +198,18 @@ npm run test:e2e                  # Playwright; only against a throwaway databas
   - **Period lengths vary** (e.g. 45 and 80 minutes, 20-minute break and lunch).
   - **Mon–Thu and Friday use different bell schedules.** Friday has shorter 40-minute
     periods plus HGP. See "Time slots" below.
+  - **Sessions (Nov 25, 2026):** an AM Session (6:00 AM – 12:20 PM, Nov 26, 2026) and a PM Session (12:20 PM – 6:30 PM);
+    no Whole day for sections and schedules (teachers who teach in both are "AM & PM Sessions").
   - Main concern: teacher conflicts.
 - **SHS (Grades 11–12)**
   - Scheduled by **one Master Teacher**.
   - Uses **Strengthened SHS** rules: subjects are **per term**, Grade 12 has fewer
     electives, and sections and subjects can belong to a **track** (Academic, TechPro, …).
   - Rooms are not fixed. Main concern: room conflicts.
+  - **Sessions (Nov 25, 2026):** AM Session (6:00 AM – 3:00 PM), PM Session (12:00 PM – 7:30 PM) and the
+    Mid-Day Session (no time limit). Hours in `config/school.php` `shift_hours`.
+  - **Senior High day (Nov 25, 2026):** face-to-face blocks (AM: by 12:20 PM), BREAK, then a BREAK and the
+    asynchronous session, like the official class program; HGP in a longer block takes its second hour by default.
   - PE and Homeroom are priority subjects.
 - **Scope of a GLC or Master Teacher** = the grade levels assigned in `user_grade_levels`.
   This supports both "one GLC for all of JHS" and "one GLC per grade level" (still being
@@ -216,7 +235,7 @@ npm run test:e2e                  # Playwright; only against a throwaway databas
 - **Quick-add teacher:** in the plotter's teacher dropdown, typing a name that does not
   exist offers "+ Add new teacher". This creates a minimal teacher record (name only, to
   be completed later). Never store teacher names as free text on schedule entries.
-- Profile includes department and designation (both required), **shift (AM/PM/WHOLE_DAY)**, max loads
+- Profile includes department and designation (both required), **shift (AM Session, PM Session, AM & PM Sessions, Mid-Day Session)**, max loads
   (5; each subject of a section is 1 load and an advisory is 1 more, Nov 22, 2026) and teaching-related tasks (ICT/SSG Coordinator, Lab Manager) per term. Teaching personnel only, and no
   educational qualifications (team decisions, Nov 21, 2026).
 
@@ -225,7 +244,8 @@ npm run test:e2e                  # Playwright; only against a throwaway databas
   for their own grade levels (team decision, Nov 10, 2026). Each has a
   grade level, an optional track (SHS), a shift, an **adviser** (one advisory per
   teacher per year), an optional **co-adviser**, a home room (JHS) or optional usual room (SHS; team decision, Nov 7,
-  2026: the plotter's default, each class can still use another room) and a class size.
+  2026: the plotter's default, each class can still use another room) and its students (their count is the
+  number of students; Nov 27, 2026).
 - Teacher loading (`section_subjects`) is **per term**: section + subject + teacher.
 
 ### Day patterns, time slots and breaks
@@ -258,8 +278,8 @@ npm run test:e2e                  # Playwright; only against a throwaway databas
   the same message.
 
 **Soft rules: entry is saved but flagged** (red or amber badge in the plotter, and listed
-in the Conflict and Validation Report). Submitting is blocked until fixed or
-acknowledged:
+in the Conflict and Validation Report). Submitting is blocked until **every flag is fixed** (team
+decision, Nov 25, 2026: no more acknowledging, so the Admin only gets schedules without flags):
 - **Homeroom Guidance is over its limit**: 40 minutes a week in Junior High, 60 in Senior High
   (`config('school.homeroom_minutes')`, `Curriculum::homeroomMinutes()`, from the `subject_minutes_check` view).
 - **A Senior High subject lacks or exceeds its blocks** (Nov 22, 2026): 2 F2F blocks of 120 minutes and 90

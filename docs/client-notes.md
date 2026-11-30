@@ -392,6 +392,130 @@ most. These replace the earlier Nov 21 notes (master-data import and Setup Guide
   `is_break` / `is_async`, `sections.adviser_id` and `max_subjects` already say it); exclusion constraints
   already prevent double-booking; the front-end has no Blade templates.
 
+## Team decisions (Nov 25, 2026), from the team's screen review (part 1: labels and forms)
+
+- **Wording:** "Add a bell schedule" is now "Add a schedule" (no "bell" on screen); "SY" is written "S.Y.";
+  field labels use a capital N (First Name, Middle Name, Last Name, Subject Name, Section Name...).
+- **Mid-Shift:** the part-time shift is shown as "Mid-Shift (Senior High)" everywhere (the value stays `PART_TIME`).
+- **Subjects:** the code is required; the track is no longer on the subject form. "Tracks (Senior High)" moved
+  to the Sections page, since tracks are chosen on sections.
+- **Departments:** only the Admin adds or deletes departments (Users & Roles → Edit departments, by level).
+  The Teachers form only chooses from that list. The Admin can give a teacher their department in the
+  account dialog (saved on the linked teacher record). "Give a temporary password" was removed from the dialog.
+- **Step order:** 1 Teachers, 2 Subjects & Class Hours (Class Hours lights step 2 too), 3 Sections,
+  4 Rooms & Buildings, 5 Teacher Loading, for the Admin, Chairperson and Master Teacher. A room can be
+  added from the section form, so Sections can come first.
+- **Schedule page:** no "Add section" any more; sections are made in the setup only.
+
+## Team decisions (Nov 25, 2026), part 2: calendar, sessions and submitting
+
+- **Terms:** each term is 68 to 70 school days (Monday to Friday), an error while the dates are chosen and
+  in the API. The wizard fills the terms in one after another. A school year is one year at most and must
+  hold its terms (3 terms need at least 204 school days), so a school year of a few weeks or months is
+  refused at once. Note: 4 quarters of 68 to 70 school days (272 or more) do not fit in one year, so the
+  "4 Quarters" preset always shows an error now (open question 15).
+- **Sessions instead of Whole day:** Junior High has an AM Session (6:00 AM – 12:20 PM since Nov 26, 2026) and a PM Session
+  (12:20 PM – 6:30 PM); Senior High an AM Session (6:00 AM – 3:00 PM), a PM Session (12:00 PM – 7:30 PM)
+  and the Mid-Day Session (no time limit). `config/school.php` `shift_hours`. Sections and schedules have no
+  Whole day any more (migration `2026_11_25_100000_sessions_instead_of_whole_day`: Whole-day records became
+  AM, or PM when the AM session already had those days); teachers who teach in both sessions are "AM & PM Sessions" (the word "Whole day" is gone everywhere; stored as WHOLE_DAY).
+- **Class Hours:** tabs in two lines (Junior High: AM, PM; Senior High: AM, PM, Mid-Day), a list layout,
+  Edit beside the name, and only "Use a preset": the days are chosen (they become the name) and the rows
+  are made from the first period's start and the last period's end. Using a preset again replaces the
+  rows, unless classes are already placed on them. Add row, Copy and "Use the Senior High blocks" were
+  removed (the Senior High AM preset starts with the blocks: 120-minute periods, recess, lunch and a
+  90-minute asynchronous session).
+- **Labels:** "Mid-Day Session" for the Senior High part-time session (was Mid-Shift), and "AM & PM Sessions" for a
+  teacher who teaches in both (was Whole day). The stored values (`PART_TIME`, `WHOLE_DAY`) did not change.
+- **Submitting:** a schedule with any flag, red or amber, cannot be submitted (no more acknowledging); the
+  flags show on the plotter while classes are placed, and the submit dialog lists how to fix each. The
+  "Pending with flags" tile was removed from Approvals.
+
+## Team decisions (Nov 25, 2026), part 3: Senior High day and HGP
+
+- **Class Hours:** the Admin first picks Junior High or Senior High (their layouts differ); the Chairperson and
+  the Master Teacher see only their own level, in the same layout.
+- **Senior High AM and PM preset, like the official class program:** face-to-face blocks from the first start
+  to the last end (AM: by **12:20 PM**, `config('school.shs_face_to_face_until')`), a BREAK after the chosen
+  block, then a BREAK (60 minutes by default, can be changed) and the **asynchronous session** (90 minutes by
+  default) right after, all required, with a live preview and the total (6:00 AM – 2:50 PM = 450 minutes).
+  No "minutes between periods". A face-to-face period past 12:20 PM in the AM session is refused in the
+  preset, a row edit and a typed time while plotting.
+- **Junior High:** only "Recess" became **BREAK**; nothing else changed there.
+- **HGP:** stays a subject in Teacher Loading (a section without HGP simply does not get it), at most 40
+  minutes (Junior High) or 60 (Senior High). In a longer block it takes its first or last part, chosen in the
+  class form: the **second hour** by default in Senior High (7:00 – 8:00 of the 6:00 – 8:00 block, like the
+  class program), the first in Junior High. A class now belongs to the period it starts in, so the grid, the
+  PDFs and moving a class all follow (`ScheduleService::placeIn`). The Senior High Class Program and the Grade
+  Timetable now also print a Homeroom class that takes only part of a block (it was left out before).
+
+## Team decisions (Nov 26, 2026): Class Hours layout, AM session and Senior High HGP
+
+- **Junior High preset:** periods of one length and one required BREAK (no passing time, no lunch row), with
+  grouped settings, quick choices and a live preview of the day.
+- **Junior High AM Session:** 6:00 AM – 12:20 PM (was 12:30 PM). Nothing starts before 6:00 AM or ends after
+  12:20 PM. Senior High AM face-to-face blocks already end by 12:20 PM; the BREAK and the asynchronous session
+  stay after them.
+- **HGP time (Senior High):** each Senior High schedule on Class Hours has a usual HGP time: a day, a
+  face-to-face block and its part (like Monday, 7:00 – 8:00 AM, the second hour of the 6:00 – 8:00 block). The
+  plotter starts Homeroom Guidance there; each section may still use another time. The rest of that block stays
+  empty on that day.
+- **HGP is required in all of Senior High** (every track, Academic and TechPro alike): a Senior High section
+  whose schedule has no HGP gets a red flag, so it cannot be submitted until HGP is in Teacher Loading and on
+  the schedule.
+
+## Team decisions (Nov 27, 2026): students, section page and the teacher's week
+
+- **Teacher detail:** the teacher's week as one card per day (Monday to Friday), each with its classes in time
+  order: time and length, section with its grade, subject and room; a search across the days. No import.
+- **Section page** (`/sections/{id}`): No. of students (the count of the students encoded; the typed class size
+  was removed), adviser, co-adviser, date registered (sections made earlier show "Not recorded") and View Schedule.
+  Below it, the Students: search, Sex filter, Add student and View (details, Edit and Remove).
+- **Students:** basic details only, since most are minors (RA 10173): LRN (12 digits, one section a school year),
+  name, birthdate (the age is worked out), sex and one contact person (name, relationship, mobile number). The
+  Admin, and the Chairperson or Master Teacher of the grade, manage them. A section with students cannot be
+  deleted. The Data Privacy Notice now says what is kept about students and who sees it.
+- **My Sections (teachers):** the section a teacher advises or co-advises and the sections they teach in the term;
+  each opens its students, view only. Guests never see students.
+
+## Team decisions (Nov 29, 2026): Schedule Plotter in three steps
+
+- **Schedule Plotter** (Main menu, `/plotter`): step 1 Assign Section (every section with "Add schedule" or
+  "Continue"), step 2 Assign Subject & Time Slots (subjects are placed without teachers; the class hours, BREAK and
+  HGP time are set here with a preset), step 3 Assign Teacher (each placed subject gets its teacher; a clash is
+  refused). Each Save cannot be pressed while there is something to fix. Classes are saved as drafts as they are
+  placed, so nothing is lost; step 3's Save keeps the schedule a draft, and it is submitted from the Schedule.
+- **Schedule** (Main menu): only to look at. Sections by Junior High (Grades 7–10) and Senior High (11–12), and
+  Rooms & Buildings: Junior High by room and Senior High by building, with the sections that use each one.
+- **Setup menu:** no numbering; Teacher Loading and Class Hours were removed. The Teachers list shows each
+  teacher's loads (subjects plus an advisory). Subjects is a list with Junior High / Senior High buttons and a
+  search; every setup page has a search.
+- **No teacher yet:** a section's subject may have no teacher until step 3 (`section_subjects.teacher_id` is
+  nullable); its classes are flagged red (`no_teacher`) and cannot be submitted until it has one.
+
+## Team decisions (Nov 30, 2026)
+
+- **Students are not part of the system:** the Students list, the section page and My Sections were removed with
+  the `students` table and its data; the Data Privacy Notice says again that no student records are collected.
+- **Sections:** no home room on the form (each class takes its room in the plotter); Grades 7 and 9 are in the AM
+  Session and Grades 8 and 10 in the PM Session (`config/school.php` `grade_sessions`), said while choosing.
+- **HGP times:** a fixed day and time per grade (`homeroom_times`), set with a day and a start and end time in step 2
+  of the Schedule Plotter (Add, Edit, Delete; no blocks). Defaults: Grades 7 and 9 Friday 11:40 AM – 12:20 PM, Grade
+  11 Monday 7:00 – 8:00 AM.
+- **Subjects:** the filter is "Filter" (no "Any time"; Clear filter shows all), the form says Department and the
+  term word, has no Type, and has a Mode of learning (face to face, asynchronous, both). The terms listed are the
+  school year's own: a school year made with one term shows only that one (add terms in Calendar settings).
+- **Rooms & Buildings:** All / Junior High / Senior High buttons. Search boxes keep their focus while typing.
+
+## Team decisions (Dec 1, 2026)
+
+- **Schedule Plotter:** step 3 cannot be opened while step 2 has something to fix (its link is off, and opening it
+  goes back to step 2 saying what to fix).
+- **HGP:** not added on the Subjects page (refused there and in "Add subjects"); when step 2 opens, HGP is placed by
+  itself at the grade's fixed HGP time (`POST /terms/{term}/sections/{section}/homeroom`), its teacher chosen in step 3.
+- **Senior High block flags** say what to do: how many blocks to place or remove, where to tap, and the asynchronous
+  session.
+
 ## Open questions for the client
 
 1. **JHS scheduler (item 12):** One GLC for all of Grades 7–10, or one GLC per grade
@@ -422,3 +546,5 @@ most. These replace the earlier Nov 21 notes (master-data import and Setup Guide
     level? What is the SHS bell schedule per shift?
 14. **Official forms:** Please provide blank copies (Excel or photo) of the class
     program, teacher program and room schedule formats.
+15. **4 Quarters:** With terms of 68 to 70 school days, 4 quarters do not fit in one school year. Should
+    quarters use another length, or is the 4 Quarters option no longer needed?

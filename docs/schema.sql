@@ -208,6 +208,7 @@ CREATE TABLE subjects (                    -- curriculum is per school year (can
     code              VARCHAR(20),
     name              VARCHAR(100) NOT NULL,
     subject_type      subject_type NOT NULL DEFAULT 'core',
+    learning_mode     VARCHAR(5) NOT NULL DEFAULT 'F2F' CHECK (learning_mode IN ('F2F', 'ASYNC', 'BOTH')),  -- Nov 30, 2026
     minutes_per_week  SMALLINT CHECK (minutes_per_week > 0),  -- not typed any more (counted from the schedule)
     is_priority       BOOLEAN NOT NULL DEFAULT false,                  -- PE, Homeroom
     is_active         BOOLEAN NOT NULL DEFAULT true
@@ -235,15 +236,26 @@ CREATE TABLE sections (
     grade_level_id   SMALLINT NOT NULL REFERENCES grade_levels(id) ON DELETE RESTRICT,
     track_id         INT REFERENCES tracks(id) ON DELETE RESTRICT,     -- SHS only
     name             VARCHAR(60) NOT NULL,
-    shift            shift_type NOT NULL DEFAULT 'WHOLE_DAY',
+    shift            shift_type NOT NULL DEFAULT 'AM',          -- sessions only since Nov 25, 2026 (AM, PM, PART_TIME = Mid-Shift)
     adviser_id       BIGINT REFERENCES teachers(id) ON DELETE RESTRICT,
     home_room_id     INT REFERENCES rooms(id) ON DELETE RESTRICT,       -- JHS fixed room
-    class_size       SMALLINT CHECK (class_size >= 0),
     UNIQUE (school_year_id, grade_level_id, name),
     co_adviser_id    BIGINT REFERENCES teachers(id) ON DELETE RESTRICT,  -- optional, named on the public schedule
     strand           VARCHAR(120),                                       -- SHS only, printed after the track
+    created_at       TIMESTAMP(0) DEFAULT CURRENT_TIMESTAMP,              -- date registered (Nov 27, 2026)
     CHECK (co_adviser_id <> adviser_id),
     UNIQUE (school_year_id, adviser_id)                                  -- 1 advisory per year
+);
+
+-- The fixed HGP day and time of each grade (Nov 30, 2026); defaults in config('school.homeroom_times').
+CREATE TABLE homeroom_times (
+    id              SERIAL PRIMARY KEY,
+    school_year_id  INT NOT NULL REFERENCES school_years(id) ON DELETE CASCADE,
+    grade_level_id  SMALLINT NOT NULL REFERENCES grade_levels(id) ON DELETE RESTRICT,
+    day_of_week     SMALLINT NOT NULL CHECK (day_of_week BETWEEN 1 AND 5),
+    start_time      TIME NOT NULL,
+    end_time        TIME NOT NULL CHECK (end_time > start_time),
+    UNIQUE (school_year_id, grade_level_id)
 );
 
 -- Teacher loading: who teaches which subject to which section, per term
@@ -252,7 +264,7 @@ CREATE TABLE section_subjects (
     term_id     INT    NOT NULL REFERENCES school_terms(id) ON DELETE RESTRICT,
     section_id  INT    NOT NULL REFERENCES sections(id)  ON DELETE RESTRICT,
     subject_id  INT    NOT NULL REFERENCES subjects(id)  ON DELETE RESTRICT,
-    teacher_id  BIGINT NOT NULL REFERENCES teachers(id)  ON DELETE RESTRICT,
+    teacher_id  BIGINT REFERENCES teachers(id)  ON DELETE RESTRICT,   -- NULL until step 3 of the Schedule Plotter (Nov 29, 2026)
     UNIQUE (term_id, section_id, subject_id),
     UNIQUE (id, term_id, section_id, teacher_id)        -- target for composite FK
 );
@@ -302,11 +314,13 @@ CREATE TABLE schedule_entries (
 
     -- an open slot (no subject yet) is only allowed while in draft
     -- an activity needs no subject, teacher or room
+    -- a class without a teacher (Schedule Plotter step 2, Nov 29, 2026) also stays a draft
     CONSTRAINT entry_complete_unless_draft
-        CHECK (status = 'draft' OR activity_id IS NOT NULL OR (section_subject_id IS NOT NULL AND room_id IS NOT NULL)),
+        CHECK (status = 'draft' OR activity_id IS NOT NULL
+               OR (section_subject_id IS NOT NULL AND teacher_id IS NOT NULL AND (room_id IS NOT NULL OR is_async))),
     CONSTRAINT activity_has_no_class
         CHECK (activity_id IS NULL OR (section_subject_id IS NULL AND teacher_id IS NULL)),
-    CHECK ((section_subject_id IS NULL) = (teacher_id IS NULL)),
+    CONSTRAINT teacher_needs_subject CHECK (teacher_id IS NULL OR section_subject_id IS NOT NULL),
 
     -- ===== DATABASE-LEVEL CONFLICT DETECTION =====
     -- NULL teacher/room never conflicts. Rejected entries are ignored.
