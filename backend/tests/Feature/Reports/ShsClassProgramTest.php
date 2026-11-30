@@ -28,7 +28,7 @@ beforeEach(function () {
         'start_date' => '2026-06-01', 'end_date' => '2026-10-31', 'is_active' => true,
     ]);
     $patternId = DB::table('day_patterns')->insertGetId([
-        'school_year_id' => $this->yearId, 'level' => 'SHS', 'shift' => 'WHOLE_DAY',
+        'school_year_id' => $this->yearId, 'level' => 'SHS', 'shift' => 'AM',
         'name' => 'Monday – Friday', 'days' => '{1,2,3,4,5}',
     ]);
     DB::table('time_slots')->insert([
@@ -100,7 +100,7 @@ it('counts breaks in the total of a day with classes, like the official form', f
 it('handles a day with its own bell schedule', function () {
     DB::table('day_patterns')->update(['days' => '{1,2,3,4}']);
     $friday = DB::table('day_patterns')->insertGetId([
-        'school_year_id' => $this->yearId, 'level' => 'SHS', 'shift' => 'WHOLE_DAY', 'name' => 'Friday', 'days' => '{5}',
+        'school_year_id' => $this->yearId, 'level' => 'SHS', 'shift' => 'AM', 'name' => 'Friday', 'days' => '{5}',
     ]);
     DB::table('time_slots')->insert([
         'day_pattern_id' => $friday, 'period_no' => 1, 'start_time' => '07:00', 'end_time' => '09:00',

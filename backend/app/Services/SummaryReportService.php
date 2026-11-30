@@ -40,6 +40,7 @@ class SummaryReportService
             ->join('sections', 'sections.id', '=', 'section_subjects.section_id')
             ->where('section_subjects.term_id', $term->id)
             ->whereIn('sections.grade_level_id', $user->gradeLevelIdsInScope())
+            ->whereNotNull('section_subjects.teacher_id')
             ->pluck('section_subjects.teacher_id')
             ->unique();
 
@@ -250,8 +251,10 @@ class SummaryReportService
         return $entries
             ->filter(fn (ScheduleEntry $entry) => $entry->section_id === $section->id
                 && in_array($entry->day_of_week, $pattern->day_numbers)
-                && $entry->start_time === $slot->start_time
-                && $entry->end_time === $slot->end_time)
+                // Inside the period (Homeroom may take only its first or last minutes).
+                && $entry->start_time >= $slot->start_time
+                && $entry->start_time < $slot->end_time
+                && $entry->end_time <= $slot->end_time)
             ->groupBy(fn (ScheduleEntry $entry) => $entry->section_subject_id ?? 'open')
             ->map(function ($group) use ($pattern) {
                 $first = $group->first();

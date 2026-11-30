@@ -78,15 +78,16 @@ describe("menu (design audit, Must fix #2)", () => {
       "Setup",
       "Admin",
     ]);
+    // No numbering, no Teacher Loading and no Class Hours (team decision, Nov 29, 2026).
     expect(groups[1].items.map(({ name }) => name)).toEqual([
-      "1 · Teachers",
-      "2 · Subjects & Class Hours",
-      "3 · Rooms & Buildings",
-      "4 · Sections",
-      "5 · Teacher Loading",
+      "Teachers",
+      "Subjects",
+      "Sections",
+      "Rooms & Buildings",
     ]);
     expect(groups[0].items.map(({ name }) => name)).toEqual([
       "Dashboard",
+      "Schedule Plotter",
       "Schedule",
       "Approvals",
       "Reports",

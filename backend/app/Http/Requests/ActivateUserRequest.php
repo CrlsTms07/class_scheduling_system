@@ -29,6 +29,8 @@ class ActivateUserRequest extends FormRequest
             'grade_level_ids' => ['present', 'array'],
             'grade_level_ids.*' => ['integer', 'distinct', 'exists:grade_levels,id'],
             'teacher_id' => ['nullable', 'integer', 'exists:teachers,id'],
+            // Saved on the linked teacher record (Nov 25, 2026).
+            'department_id' => ['nullable', 'integer', 'exists:departments,id'],
         ];
     }
 
@@ -37,6 +39,9 @@ class ActivateUserRequest extends FormRequest
         return [
             fn (Validator $validator) => $this->validateScope($validator),
             fn (Validator $validator) => $this->validateTeacherLink($validator),
+            fn (Validator $validator) => $this->filled('department_id') && ! $this->filled('teacher_id')
+                ? $validator->errors()->add('department_id', 'Choose the teacher record first: the department is kept on it.')
+                : null,
         ];
     }
 

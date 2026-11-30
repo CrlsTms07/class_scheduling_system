@@ -28,11 +28,20 @@ class SaveDayPatternRequest extends FormRequest
     {
         return [
             'level' => [Rule::requiredIf(! $this->isEditing()), Rule::in(['JHS', 'SHS'])],
-            'shift' => [Rule::requiredIf(! $this->isEditing()), Rule::in(['AM', 'PM', 'WHOLE_DAY', 'PART_TIME'])],
+            // Sessions only (Nov 25, 2026): Junior High AM or PM, Senior High AM, PM or Mid-Day.
+            'shift' => [Rule::requiredIf(! $this->isEditing()), Rule::in(['AM', 'PM', 'PART_TIME'])],
             'name' => ['required', 'string', 'max:40'],
             'days' => ['required', 'array', 'min:1', 'max:5'],
             'days.*' => ['integer', 'between:1,5', 'distinct'],
         ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return ['shift.in' => 'Choose the AM Session or PM Session (Senior High may also use the Mid-Day Session).'];
     }
 
     public function after(): array
@@ -40,7 +49,7 @@ class SaveDayPatternRequest extends FormRequest
         return [
             function (\Illuminate\Validation\Validator $validator) {
                 if ($this->input('shift') === 'PART_TIME' && $this->input('level', $this->route('dayPattern')?->level) === 'JHS') {
-                    $validator->errors()->add('shift', 'The part-time shift is for Senior High only.');
+                    $validator->errors()->add('shift', 'The Mid-Day Session is for Senior High only.');
                 }
             },fn (Validator $validator) => $this->validateAgainstOtherPatterns($validator)];
     }

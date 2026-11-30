@@ -6,7 +6,7 @@
 /**
  * @typedef {{ id: number, name: string, grade: number, level: "JHS" | "SHS", adviser: string | null, status: import("./schedule.js").ScheduleStatus }} SectionSummary
  * @typedef {{ id: number, room_number: string, room_name: string | null, in_charge?: string | null, is_active: boolean, sections: SectionSummary[] }} MapRoom
- * @typedef {{ buildings: { id: number, name: string, rooms: MapRoom[] }[], unassigned: SectionSummary[] }} ScheduleMap
+ * @typedef {{ buildings: { id: number, name: string, department?: "JHS" | "SHS" | null, rooms: MapRoom[] }[], unassigned: SectionSummary[] }} ScheduleMap
  * @typedef {{ sections_copied: number, sections_with_schedule: string[], sections_with_nothing: number, entries: number, filled: number, open_slots: number, left_open: number, not_fitting: number, loading_copied: number }} CopyResult
  */
 
@@ -100,7 +100,7 @@ export function copySummaryLines(result) {
   if (result.sections_copied > 0) lines.push(`${plural(result.sections_copied, "section")}, ${plural(result.entries, "period")}: ${result.filled} with subject and teacher, ${plural(result.open_slots, "open slot")} to fill.`);
   if (result.loading_copied > 0) lines.push(`${plural(result.loading_copied, "teacher assignment")} copied.`);
   if (result.left_open > 0) lines.push(`${plural(result.left_open, "period")} left open, because the teacher or room is already taken.`);
-  if (result.not_fitting > 0) lines.push(`${plural(result.not_fitting, "period")} left out, because the bell schedule has changed.`);
+  if (result.not_fitting > 0) lines.push(`${plural(result.not_fitting, "period")} left out, because the schedule has changed.`);
   if (result.sections_with_schedule.length > 0) lines.push(`Skipped, because they already have a schedule: ${result.sections_with_schedule.join(", ")}.`);
   if (result.sections_with_nothing > 0) lines.push(`${plural(result.sections_with_nothing, "section")} had nothing to copy.`);
   return lines;

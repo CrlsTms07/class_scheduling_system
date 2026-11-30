@@ -7,15 +7,15 @@ import { minutesBetween, timeRange } from "./time.js";
 
 /**
  * @typedef {{ id: number, period_no: number | null, label: string | null, start_time: string, end_time: string, minutes: number, is_break: boolean, is_async?: boolean }} TimeSlot
- * @typedef {{ id: number, name: string, days: number[], slots: TimeSlot[] }} DayPattern
+ * @typedef {{ id: number, name: string, days: number[], slots: TimeSlot[], homeroom?: { day: number, start_time: string, end_time: string } | null }} DayPattern
  * @typedef {{ sessions: number, minutes: number, async_minutes?: number }} SubjectTarget  the weekly target: Junior High (MATATAG, a guide
  *   only) or Senior High (face-to-face blocks plus asynchronous minutes, checked; Nov 22, 2026)
- * @typedef {{ id: number, subject_id: number, teacher_id: number, subject: string, is_priority: boolean, required_minutes: number | null, scheduled_minutes: number, scheduled_async_minutes?: number, teacher: string, target?: SubjectTarget | null, days_placed?: number }} Loading
+ * @typedef {{ id: number, subject_id: number, teacher_id: number | null, subject: string, is_priority: boolean, required_minutes: number | null, scheduled_minutes: number, scheduled_async_minutes?: number, teacher: string | null, target?: SubjectTarget | null, days_placed?: number }} Loading
  * @typedef {{ id: number, day: number, start_time: string, end_time: string, status: "draft" | "pending" | "approved" | "rejected", section_subject_id: number | null, activity_id: number | null, subject: string | null, teacher: string | null, room_id: number | null, room: string | null }} ScheduleEntry
  * @typedef {{ key: string, type: string, severity: "red" | "amber", message: string, blocking: boolean, acknowledged: boolean, section_subject_id?: number }} ScheduleFlag
  * @typedef {"not_started" | "draft" | "pending" | "approved" | "rejected"} ScheduleStatus
  * @typedef {object} Plotter
- * @property {{ id: number, name: string, label: string, level: "JHS" | "SHS", grade: number, shift: string, shift_window?: import("./shifts.js").ShiftWindow | null, adviser: string | null, home_room_id: number | null }} section
+ * @property {{ id: number, name: string, label: string, level: "JHS" | "SHS", grade: number, shift: string, shift_window?: import("./shifts.js").ShiftWindow | null, adviser: string | null, adviser_id?: number | null, home_room_id: number | null }} section
  * @property {ScheduleStatus} status
  * @property {boolean} can_plot
  * @property {boolean} can_edit
@@ -67,7 +67,8 @@ export function slotTimeLabel(slot) {
  * @param {TimeSlot} slot
  */
 export function entryAt(entries, day, slot) {
-  return entries.find((entry) => entry.day === day && entry.start_time === slot.start_time);
+  // A class belongs to the period it starts in: Homeroom may take only its first or last minutes.
+  return entries.find((entry) => entry.day === day && entry.start_time >= slot.start_time && entry.start_time < slot.end_time);
 }
 
 /**
@@ -244,6 +245,61 @@ export function classEnd(loading, slot) {
 }
 
 /**
+ * The usual Homeroom Guidance time set on Class Hours (Senior High, Nov 26, 2026), as the period it
+ * is in, its day and its part ("first" or "last" minutes), for a Homeroom subject. Null for other
+ * subjects, or when no time is set or it is no longer inside a face-to-face period.
+ * @param {DayPattern[]} patterns
+ * @param {Loading | null | undefined} loading
+ * @returns {{ pattern: DayPattern, slot: TimeSlot, day: number, hour: "first" | "last", start: string, end: string } | null}
+ */
+export function homeroomDefault(patterns, loading) {
+  if (!loading || loading.required_minutes === null) return null;
+  for (const pattern of patterns) {
+    const time = pattern.homeroom;
+    if (!time) continue;
+    const slot = pattern.slots.find((item) => !item.is_break && !item.is_async && item.start_time.slice(0, 5) <= time.start_time && item.end_time.slice(0, 5) >= time.end_time);
+    if (slot) return { pattern, slot, day: time.day, hour: time.start_time > slot.start_time.slice(0, 5) ? "last" : "first", start: time.start_time, end: time.end_time };
+  }
+  return null;
+}
+
+/**
+ * The usual HGP time shown in its empty period of the week (Senior High, Nov 26, 2026), until this
+ * section has Homeroom Guidance on its schedule. Null anywhere else: Junior High, another period or
+ * day, a period with a class, or a section whose HGP is already placed (at this or another time).
+ * @param {Plotter} plotter
+ * @param {TimeSlot} slot
+ * @param {number} day
+ * @returns {{ start: string, end: string, loading: Loading | null } | null}
+ */
+export function homeroomMarker(plotter, slot, day) {
+  if (plotter.section.level !== "SHS" || slot.is_break || slot.is_async || entryAt(plotter.entries, day, slot)) return null;
+  const loading = plotter.loading.find((item) => item.required_minutes !== null) ?? null;
+  if (loading && loading.scheduled_minutes > 0) return null;
+  const pattern = plotter.patterns.find((item) => item.slots.some(({ id }) => id === slot.id));
+  const time = pattern?.homeroom;
+  if (!time || time.day !== day || time.start_time < slot.start_time.slice(0, 5) || time.end_time > slot.end_time.slice(0, 5)) return null;
+  return { start: time.start_time, end: time.end_time, loading };
+}
+
+/**
+ * The part of a period a class takes: all of it, or (Homeroom Guidance in a longer period) its first
+ * or last minutes (Nov 25, 2026: HGP in the second hour of the 6:00 – 8:00 block, like the class
+ * program). The same rule as the server's ScheduleService::placeIn.
+ * @param {Loading | null | undefined} loading
+ * @param {TimeSlot} slot
+ * @param {"first" | "last"} hour
+ * @returns {{ start: string, end: string }}
+ */
+export function classPart(loading, slot, hour) {
+  const minutes = classMinutes(loading, slot);
+  if (minutes === slot.minutes || hour === "first") return { start: slot.start_time.slice(0, 5), end: classEnd(loading, slot) };
+  const end = Number(slot.end_time.slice(0, 2)) * 60 + Number(slot.end_time.slice(3, 5));
+  const start = end - minutes;
+  return { start: `${String(Math.floor(start / 60)).padStart(2, "0")}:${String(start % 60).padStart(2, "0")}`, end: slot.end_time.slice(0, 5) };
+}
+
+/**
  * Which periods a class of this subject may go to (UI requirement 6): periods that are free for
  * the section, the teacher and the room, and not longer than the subject's minutes still to place.
  * When a class is being changed, its own minutes count as not placed, and its own place is free.
@@ -348,14 +404,16 @@ export function subjectColor(sectionSubjectId, isColored = true) {
 /** @type {Record<string, { text: string, to?: string, label?: string }>} */
 export const FLAG_FIXES = {
   minutes_under: { text: "Place this subject in one more free period." },
+  no_teacher: { text: "Choose its teacher in step 3 of the Schedule Plotter (Assign Teacher)." },
+  homeroom_missing: { text: "Add Homeroom Guidance to this section and place it (tap HGP on the schedule)." },
   minutes_over: { text: "Remove a period of this subject: Homeroom Guidance is at most 40 minutes a week in Junior High and 60 in Senior High." },
   shs_blocks: { text: "Place the missing face-to-face block or asynchronous session (or remove the extra one) so the subject has its weekly minutes." },
   no_adviser: { text: "Choose an adviser for this section.", to: "/sections", label: "Sections" },
   open_slots: { text: "Choose a subject for each open slot, or clear the slot." },
   no_room: { text: "Give the section its home room; its classes take it.", to: "/sections", label: "Sections" },
-  overlaps_break: { text: "Move the class out of the break, to a period of the bell schedule." },
+  overlaps_break: { text: "Move the class out of the break, to a period of the schedule." },
   outside_shift: { text: "Move the class to a period inside the section's shift." },
   teacher_shift: { text: "Move the class inside the teacher's shift, or choose another teacher." },
   teacher_day_hours: { text: "Move one of the teacher's classes on that day to another day, or give it to another teacher." },
-  teacher_overloaded: { text: "Give one of the teacher's subjects to someone else. An advisory counts as 1 load.", to: "/teacher-loading?view=teachers", label: "Load Distribution" },
+  teacher_overloaded: { text: "Give one of the teacher's subjects to someone else in step 3 of the Schedule Plotter. An advisory counts as 1 load.", to: "/teachers", label: "Teachers" },
 };

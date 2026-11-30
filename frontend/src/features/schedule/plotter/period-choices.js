@@ -4,7 +4,7 @@
  * used: Available (choose it), Selected, or Full / Too long (with the reason).
  */
 import { h } from "@/lib/dom.js";
-import { DAY_NAMES, classEnd, classMinutes, slotTimeLabel } from "@/lib/schedule.js";
+import { DAY_NAMES, classMinutes, slotTimeLabel } from "@/lib/schedule.js";
 
 /**
  * @typedef {import("@/lib/schedule.js").TimeSlot} TimeSlot
@@ -63,11 +63,12 @@ export function periodButton({ slot, pattern, freeDays, reason }, { subject, isC
 }
 
 /**
- * "45 mins", or the part of a longer period the subject uses: "Uses 6:00 – 7:00 AM (60 mins)".
+ * "45 mins", or the part of a longer period the subject uses: "Takes 60 of 120 mins" (its first or
+ * last minutes are chosen in the class form, Nov 25, 2026).
  * @param {Loading} subject
  * @param {TimeSlot} slot
  */
 function usedTime(subject, slot) {
   const minutes = classMinutes(subject, slot);
-  return minutes < slot.minutes ? `Uses ${slotTimeLabel({ ...slot, end_time: classEnd(subject, slot) })} (${minutes} mins)` : `${slot.minutes} mins`;
+  return minutes < slot.minutes ? `Takes ${minutes} of ${slot.minutes} mins` : `${slot.minutes} mins`;
 }

@@ -54,7 +54,7 @@ class ImportService
                 ->map(fn (SectionSubject $row) => "{$row->section_id}|{$row->subject_id}")
                 ->flip();
             $sectionsCopied = [];
-            $loads = DB::table('section_subjects')->where('term_id', $term->id)
+            $loads = DB::table('section_subjects')->where('term_id', $term->id)->whereNotNull('teacher_id')
                 ->selectRaw('teacher_id, COUNT(*) AS assigned')->groupBy('teacher_id')->pluck('assigned', 'teacher_id')->all();
 
             foreach ($sources as $source) {

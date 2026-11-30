@@ -262,7 +262,11 @@ class AccountService
             DB::table('teachers')->where('user_id', $user->id)->update(['user_id' => null]);
 
             if (! empty($data['teacher_id'])) {
-                DB::table('teachers')->where('id', $data['teacher_id'])->update(['user_id' => $user->id]);
+                DB::table('teachers')->where('id', $data['teacher_id'])->update([
+                    'user_id' => $user->id,
+                    // The department the Admin chose for this teacher (Nov 25, 2026).
+                    ...(! empty($data['department_id']) ? ['department_id' => $data['department_id']] : []),
+                ]);
             }
 
             $this->audit->log($admin, 'activate', 'users', $user->id, $before, $this->accessOf($user->fresh()));

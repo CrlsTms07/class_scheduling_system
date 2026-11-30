@@ -138,11 +138,41 @@ export const ROUTES = [
       })),
   },
   {
+    // The Schedule shows a section's week; plotting is in the Schedule Plotter (Nov 29, 2026).
     path: "/schedule/sections/:sectionId",
     layout: "app",
     roles: ROLES.STAFF,
     title: "Section schedule",
     page: () => import("@/features/schedule/plotter/page.js"),
+  },
+  {
+    // The Schedule Plotter in three steps (team decision, Nov 29, 2026): 1 the section,
+    // 2 its subjects on the periods, 3 their teachers.
+    path: "/plotter",
+    layout: "app",
+    roles: ROLES.STAFF,
+    title: "Schedule Plotter",
+    page: () => import("@/features/schedule/plotter/sections-step.js"),
+  },
+  {
+    path: "/plotter/sections/:sectionId/subjects",
+    layout: "app",
+    roles: ROLES.STAFF,
+    title: "Schedule Plotter · Subjects",
+    page: () =>
+      import("@/features/schedule/plotter/page.js").then((module) => ({
+        render: module.renderSubjects,
+      })),
+  },
+  {
+    path: "/plotter/sections/:sectionId/teachers",
+    layout: "app",
+    roles: ROLES.STAFF,
+    title: "Schedule Plotter · Teachers",
+    page: () =>
+      import("@/features/schedule/plotter/page.js").then((module) => ({
+        render: module.renderTeachers,
+      })),
   },
   {
     path: "/approvals",
@@ -164,13 +194,6 @@ export const ROUTES = [
     roles: ROLES.STAFF,
     title: "Rooms & Buildings",
     page: () => import("@/features/setup/buildings.js"),
-  },
-  {
-    path: "/time-slots",
-    layout: "app",
-    roles: ROLES.STAFF,
-    title: "Class Hours",
-    page: () => import("@/features/setup/time-slots.js"),
   },
   {
     path: "/subjects",
@@ -202,13 +225,6 @@ export const ROUTES = [
     roles: ROLES.STAFF,
     title: "Teachers",
     page: () => import("@/features/setup/teachers.js"),
-  },
-  {
-    path: "/teacher-loading",
-    layout: "app",
-    roles: ROLES.STAFF,
-    title: "Teacher Loading",
-    page: () => import("@/features/teacher-loading/page.js"),
   },
   {
     path: "/users",

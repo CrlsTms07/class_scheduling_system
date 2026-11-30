@@ -62,6 +62,8 @@ class ScheduleMapService
             ->map(fn (Building $building) => [
                 'id' => $building->id,
                 'name' => $building->name,
+                // Junior High rooms and Senior High buildings on the Schedule (Nov 29, 2026); null = shared.
+                'department' => $building->department,
                 'rooms' => $building->rooms
                     ->map(fn (Room $room) => [
                         'id' => $room->id,

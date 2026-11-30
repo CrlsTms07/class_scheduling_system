@@ -58,6 +58,7 @@ class SubjectService
                 'code' => $subject->code,
                 'name' => $subject->name,
                 'subject_type' => $subject->subject_type,
+                'learning_mode' => $subject->learning_mode,
                 'minutes_per_week' => $subject->minutes_per_week,
                 'is_priority' => (bool) $subject->is_priority,
                 'is_active' => (bool) $subject->is_active,

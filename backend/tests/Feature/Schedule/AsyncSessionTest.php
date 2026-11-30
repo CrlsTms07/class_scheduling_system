@@ -27,7 +27,7 @@ beforeEach(function () {
     $this->stem = Section::create(['school_year_id' => $this->term->school_year_id, 'grade_level_id' => $grade11, 'name' => 'STEM 11-1']);
     $this->abm = Section::create(['school_year_id' => $this->term->school_year_id, 'grade_level_id' => $grade11, 'name' => 'ABM 11-1']);
     $this->pattern = DB::table('day_patterns')->insertGetId([
-        'school_year_id' => $this->term->school_year_id, 'level' => 'SHS', 'shift' => 'WHOLE_DAY', 'name' => 'Monday – Friday', 'days' => '{1,2,3,4,5}',
+        'school_year_id' => $this->term->school_year_id, 'level' => 'SHS', 'shift' => 'AM', 'name' => 'Monday – Friday', 'days' => '{1,2,3,4,5}',
     ]);
     $this->class = DB::table('time_slots')->insertGetId(['day_pattern_id' => $this->pattern, 'period_no' => 1, 'start_time' => '10:00', 'end_time' => '12:00']);
     $this->async = DB::table('time_slots')->insertGetId(['day_pattern_id' => $this->pattern, 'period_no' => 2, 'start_time' => '13:20', 'end_time' => '14:50', 'is_async' => true]);
@@ -87,9 +87,9 @@ it('marks a period asynchronous only for Senior High, and never a break', functi
     $this->actingAs(User::factory()->create()->assignRole('super_admin'));
     $jhs = DB::table('day_patterns')->where('school_year_id', $this->term->school_year_id)->where('level', 'JHS')->value('id');
 
-    $this->postJson("/api/day-patterns/{$this->pattern}/slots", ['is_break' => false, 'is_async' => true, 'start_time' => '15:00', 'end_time' => '16:00'])->assertCreated();
+    $this->postJson("/api/day-patterns/{$this->pattern}/slots", ['is_break' => false, 'is_async' => true, 'start_time' => '06:00', 'end_time' => '07:00'])->assertCreated();
     $this->postJson("/api/day-patterns/{$jhs}/slots", ['is_break' => false, 'is_async' => true, 'start_time' => '17:00', 'end_time' => '17:30'])
         ->assertUnprocessable()->assertJsonValidationErrors(['is_async' => 'Senior High only']);
-    $this->postJson("/api/day-patterns/{$this->pattern}/slots", ['is_break' => true, 'label' => 'Break', 'is_async' => true, 'start_time' => '16:00', 'end_time' => '16:20'])
+    $this->postJson("/api/day-patterns/{$this->pattern}/slots", ['is_break' => true, 'label' => 'Break', 'is_async' => true, 'start_time' => '07:00', 'end_time' => '07:20'])
         ->assertUnprocessable()->assertJsonValidationErrors(['is_async' => 'only a period can']);
 });

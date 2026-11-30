@@ -155,7 +155,7 @@ export async function renderGuestIndex(container) {
         h("p", { class: "text-small font-semibold uppercase tracking-[0.15em] text-white/85" }, "View as guest"),
         h("h1", { class: "text-3xl font-bold sm:text-5xl" }, "Find your class schedule"),
         h("p", { class: "text-lg text-white/90" }, "Class schedules for students, parents and visitors."),
-        data.term ? h("span", { class: "inline-flex rounded-full bg-white/15 px-3 py-1 text-sm font-medium" }, `${data.term.name}, SY ${data.term.school_year}`) : null,
+        data.term ? h("span", { class: "inline-flex rounded-full bg-white/15 px-3 py-1 text-sm font-medium" }, `${data.term.name}, S.Y. ${data.term.school_year}`) : null,
         h(
           "div",
           { class: "max-w-3xl space-y-2 pt-3" },
@@ -326,7 +326,7 @@ export async function renderGuestSection(container, { params }) {
       "div",
       null,
       h("h1", { class: "text-2xl font-bold text-brand" }, data.label),
-      h("p", { class: "text-sm text-muted-foreground" }, `${data.term.name}, SY ${data.term.school_year}`),
+      h("p", { class: "text-sm text-muted-foreground" }, `${data.term.name}, S.Y. ${data.term.school_year}`),
       data.state === "ready" && data.adviser ? h("p", { class: "text-sm" }, `Class Adviser: ${data.adviser}`) : null,
       data.state === "ready" && data.co_adviser ? h("p", { class: "text-sm" }, `Co-Adviser: ${data.co_adviser}`) : null,
     ),

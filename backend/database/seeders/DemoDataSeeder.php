@@ -14,19 +14,16 @@ use Illuminate\Support\Facades\DB;
  */
 class DemoDataSeeder extends Seeder
 {
+    // The Junior High AM session (team decision, Nov 25, 2026: Junior High has an AM and a PM session,
+    // no whole day), so every row ends by 12:20 PM (Nov 26, 2026).
     private const MON_THU_SLOTS = [
         [1, null, '06:30', '07:15'],
         [2, null, '07:15', '08:00'],
         [3, null, '08:00', '09:20'],
         [null, 'Break', '09:20', '09:40'],
         [4, null, '09:40', '10:25'],
-        [5, null, '10:25', '11:45'],
-        [6, null, '11:45', '12:30'],
-        [null, 'Lunch', '12:30', '12:50'],
-        [7, null, '12:50', '14:10'],
-        [8, null, '14:10', '14:55'],
-        [9, null, '14:55', '15:40'],
-        [10, null, '15:40', '16:25'],
+        [5, null, '10:25', '11:35'],
+        [6, null, '11:35', '12:20'],
     ];
 
     private const FRIDAY_SLOTS = [
@@ -37,12 +34,6 @@ class DemoDataSeeder extends Seeder
         [4, null, '09:30', '10:10'],
         [5, null, '10:10', '11:30'],
         [6, null, '11:30', '12:10'],
-        [null, 'Lunch', '12:10', '12:30'],
-        [7, null, '12:30', '13:50'],
-        [8, null, '13:50', '14:30'],
-        [9, null, '14:30', '15:10'],
-        [10, null, '15:10', '15:50'],
-        [11, null, '15:50', '16:30'],
     ];
 
     // Name => minutes per week. Homeroom stays at 60 until the client answers open question 5 in docs/client-notes.md.
@@ -69,11 +60,12 @@ class DemoDataSeeder extends Seeder
             'term_count' => 3,
             'term_label' => 'Term',
             'start_date' => '2026-06-08',
-            'end_date' => '2027-03-26',
+            'end_date' => '2027-04-09',
         ]);
 
         $activeTermId = $this->seedTerms($schoolYearId);
         $this->seedBellSchedule($schoolYearId);
+        app(\App\Services\HomeroomTimeService::class)->addDefaults($schoolYearId);
         $this->seedGradeSeven($schoolYearId, $activeTermId);
         $this->seedActivities($schoolYearId);
         $this->seedDocumentSettings();
@@ -117,7 +109,7 @@ class DemoDataSeeder extends Seeder
         $terms = [
             [1, 'First Term', '2026-06-08', '2026-09-11', false],
             [2, 'Second Term', '2026-09-14', '2026-12-18', true],
-            [3, 'Third Term', '2027-01-04', '2027-03-26', false],
+            [3, 'Third Term', '2027-01-04', '2027-04-09', false], // 70 school days each (Nov 25, 2026)
         ];
 
         foreach ($terms as [$termNo, $name, $start, $end, $isActive]) {
@@ -145,7 +137,7 @@ class DemoDataSeeder extends Seeder
             $patternId = DB::table('day_patterns')->insertGetId([
                 'school_year_id' => $schoolYearId,
                 'level' => 'JHS',
-                'shift' => 'WHOLE_DAY',
+                'shift' => 'AM',
                 'name' => $name,
                 'days' => $days,
             ]);
@@ -217,9 +209,10 @@ class DemoDataSeeder extends Seeder
                 'name' => $name,
                 'adviser_id' => $teacherIds[$index],
                 'home_room_id' => $roomIds[$index],
-                'class_size' => 40,
+                'shift' => 'AM',
             ]);
         }
+
 
         foreach (array_keys(self::GRADE_7_SUBJECTS) as $index => $name) {
             $minutes = self::GRADE_7_SUBJECTS[$name];

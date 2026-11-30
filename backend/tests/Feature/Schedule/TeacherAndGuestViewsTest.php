@@ -25,7 +25,7 @@ beforeEach(function () {
         'start_date' => '2026-10-01', 'end_date' => '2026-12-15',
     ]);
     $patternId = DB::table('day_patterns')->insertGetId([
-        'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'WHOLE_DAY', 'name' => 'Monday – Friday', 'days' => '{1,2,3,4,5}',
+        'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'AM', 'name' => 'Monday – Friday', 'days' => '{1,2,3,4,5}',
     ]);
     DB::table('time_slots')->insert([
         ['day_pattern_id' => $patternId, 'period_no' => 1, 'label' => null, 'start_time' => '07:00', 'end_time' => '07:45', 'is_break' => false],
@@ -200,7 +200,7 @@ describe('Guest view, with no sign-in', function () {
         $yearPattern = DB::table('day_patterns')->where('school_year_id', $this->yearId)->first();
         DB::table('day_patterns')->where('id', $yearPattern->id)->update(['name' => 'Monday – Thursday', 'days' => '{1,2,3,4}']);
         $friday = DB::table('day_patterns')->insertGetId([
-            'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'WHOLE_DAY', 'name' => 'Friday', 'days' => '{5}',
+            'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'AM', 'name' => 'Friday', 'days' => '{5}',
         ]);
         DB::table('time_slots')->insert([
             'day_pattern_id' => $friday, 'period_no' => 1, 'label' => null, 'start_time' => '07:00', 'end_time' => '07:40', 'is_break' => false,

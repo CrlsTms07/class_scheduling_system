@@ -29,11 +29,14 @@ class TeacherController extends Controller
 
     public function storeOption(StorePersonnelOptionRequest $request, string $type, TeacherService $service): JsonResponse
     {
+        $this->onlyAdminKeepsDepartments($request, $type);
+
         return response()->json(['data' => $service->addOption($type, $request->input('name'), $request->user(), $request->input('level'))], 201);
     }
 
     public function renameOption(StorePersonnelOptionRequest $request, string $type, int $id, TeacherService $service): JsonResponse
     {
+        $this->onlyAdminKeepsDepartments($request, $type);
         $service->ensureOwnDepartment($type, $id, $request->user());
 
         return response()->json(['data' => $service->renameOption($type, $id, $request->input('name'), $request->user())]);
@@ -41,6 +44,7 @@ class TeacherController extends Controller
 
     public function destroyOption(Request $request, string $type, int $id, TeacherService $service): JsonResponse
     {
+        $this->onlyAdminKeepsDepartments($request, $type);
         $service->ensureOwnDepartment($type, $id, $request->user());
         Gate::authorize('manage-school-records');
 
@@ -90,5 +94,16 @@ class TeacherController extends Controller
             403,
             'This teacher belongs to the other level (Junior High or Senior High). Only their own Chairperson or Master Teacher, or the Admin, can change this record.',
         );
+    }
+
+    /**
+     * The list of departments is fixed for everyone else: only the Admin adds, renames or deletes one,
+     * in Users & Roles (Nov 25, 2026). Designations and tasks stay as they were.
+     */
+    private function onlyAdminKeepsDepartments(Request $request, string $type): void
+    {
+        if ($type === 'departments' && ! $request->user()->hasRole('super_admin')) {
+            abort(403, 'Only the Admin changes the list of departments, in Users & Roles.');
+        }
     }
 }

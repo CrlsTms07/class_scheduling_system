@@ -19,7 +19,8 @@ class SaveLoadingRequest extends FormRequest
      */
     public function rules(): array
     {
-        return ['teacher_id' => ['required', 'integer', 'exists:teachers,id']];
+        // No teacher yet: the subject is given to the section first (Schedule Plotter, Nov 29, 2026).
+        return ['teacher_id' => ['nullable', 'integer', 'exists:teachers,id']];
     }
 
     public function after(): array
@@ -33,7 +34,7 @@ class SaveLoadingRequest extends FormRequest
      */
     private function validateTeacher(Validator $validator): void
     {
-        if ($validator->errors()->has('teacher_id')) {
+        if ($validator->errors()->has('teacher_id') || ! $this->filled('teacher_id')) {
             return;
         }
 

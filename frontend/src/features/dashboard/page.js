@@ -39,18 +39,19 @@ function describeStep(/** @type {any} */ step) {
     case "subjects": return { title: "Subjects", detail: "The subjects of your grade levels this school year, and activities like Flag Ceremony.", to: "/subjects", status: `${plural(counts.subjects, "subject")} · ${plural(counts.activities, "activity", "activities")}` };
     case "sections": return { title: "Sections", detail: "This year's sections, each with its adviser and room.", to: "/sections", status: `${plural(counts.sections, "section")}${counts.without_adviser ? ` · ${counts.without_adviser} without an adviser` : ""}${counts.without_room ? ` · ${counts.without_room} without a room` : ""}` };
     case "rooms": return { title: "Rooms & Buildings", detail: "The buildings and rooms classes are held in.", to: "/buildings", status: `${plural(counts.buildings, "building")} · ${plural(counts.rooms, "room")}` };
-    case "loading": return { title: "Teacher Loading", detail: "Who teaches each subject of each section.", to: "/teacher-loading", status: `${counts.loaded} of ${counts.needed} subjects have a teacher` };
-    default: return { title: "Make the schedule", detail: "Place each section's classes, then submit for approval.", to: "/schedule", status: `${counts.started} of ${counts.sections} started · ${counts.submitted} submitted` };
+    default: return { title: "Make the schedule", detail: "In the Schedule Plotter: choose the section, place its subjects, then give them their teachers. Submit it from the Schedule.", to: "/plotter", status: `${counts.started} of ${counts.sections} started · ${counts.submitted} submitted` };
   }
 }
 
 /**
  * The one list of steps (the Setup menu's order); the next one stands out. The Admin also sees what
  * comes before (school year, accounts) and before printing (report settings), unnumbered.
- * @param {any[]} steps
+ * @param {any[]} allSteps
  * @param {{ before?: any[], after?: any[] }} [extra]  the Admin's own items
  */
-function stepsList(steps, { before = [], after = [] } = {}) {
+function stepsList(allSteps, { before = [], after = [] } = {}) {
+  // Teacher Loading is part of the Schedule Plotter now (step 3, Nov 29, 2026).
+  const steps = allSteps.filter(({ key }) => key !== "loading");
   const nextIndex = steps.findIndex(({ done }) => !done);
   const extraItem = (/** @type {any} */ item) => h("li", null, h(
     "a",
@@ -99,7 +100,7 @@ function overloaded(/** @type {any[]} */ teachers) {
     "section",
     { "aria-label": "Overloaded teachers", class: "space-y-2" },
     h("h2", { class: "font-semibold text-accent" }, "Overloaded teachers"),
-    teachers.length === 0 ? h("p", { class: "text-sm text-muted-foreground" }, "No teacher is over their limit.") : h("ul", { class: "card divide-y" }, teachers.map((teacher) => h("li", { class: "flex items-center justify-between gap-2 p-3 text-sm" }, h("span", null, teacher.name), h("a", { href: "/teacher-loading?view=teachers", class: "btn btn-quiet text-brand" }, `${teacher.assigned} of ${teacher.limit}`, icon("arrow-right"))))),
+    teachers.length === 0 ? h("p", { class: "text-sm text-muted-foreground" }, "No teacher is over their limit.") : h("ul", { class: "card divide-y" }, teachers.map((teacher) => h("li", { class: "flex items-center justify-between gap-2 p-3 text-sm" }, h("span", null, teacher.name), h("a", { href: "/teachers", class: "btn btn-quiet text-brand" }, `${teacher.assigned} of ${teacher.limit}`, icon("arrow-right"))))),
   );
 }
 
@@ -125,7 +126,7 @@ export async function render(container) {
   const user = session.user;
   const term = termState.term;
   const role = user?.role ?? "teacher";
-  const greeting = h("div", null, h("h1", { class: "text-xl font-semibold text-brand" }, `Welcome, ${user?.first_name ?? ""}`), h("p", { class: "text-sm text-muted-foreground" }, `${roleWithScope(user).full}${term ? ` · ${term.name}, SY ${term.school_year.name}` : ""}`));
+  const greeting = h("div", null, h("h1", { class: "text-xl font-semibold text-brand" }, `Welcome, ${user?.first_name ?? ""}`), h("p", { class: "text-sm text-muted-foreground" }, `${roleWithScope(user).full}${term ? ` · ${term.name}, S.Y. ${term.school_year.name}` : ""}`));
 
   if (!term) {
     replace(container, h("div", { class: "space-y-5 p-4 sm:p-6" }, greeting, emptyState({ title: "No school year yet", text: role === "super_admin" ? "Start the school year first: its terms, then the rest of the setup." : "The Admin has not started a school year yet.", action: role === "super_admin" ? h("a", { href: "/school-years", class: "btn btn-primary" }, icon("calendar"), "Start a school year") : null })));
@@ -159,8 +160,8 @@ export async function render(container) {
       const data = await getSchedulerDashboard(term.id);
       const nextWords = {
         revise: ["Revise what the Admin rejected", "Read the remarks, fix the schedule, then submit it again."],
-        add_loading: ["Add teacher loading", "Choose who teaches each subject of these sections."],
-        plot: ["Start plotting", "The loading is ready, so subjects can now be placed on the schedule."],
+        add_loading: ["Make their schedules", "Place their subjects, then choose the teachers, in the Schedule Plotter."],
+        plot: ["Start plotting", "Place the subjects of these sections in the Schedule Plotter."],
         submit: ["Finish and submit", "Fill the remaining slots, check the flags, then submit for approval."],
       };
       replace(
@@ -179,7 +180,7 @@ export async function render(container) {
           data.next_steps.length
             ? h("section", { "aria-label": "Next steps", class: "space-y-2" }, h("h2", { class: "font-semibold text-accent" }, "Next steps"), h("ul", { class: "grid gap-3 lg:grid-cols-2" }, data.next_steps.map((/** @type {any} */ step) => {
                 const [title, detail] = nextWords[/** @type {keyof typeof nextWords} */ (step.key)] ?? [step.key, ""];
-                return h("li", { class: "card space-y-2 p-4" }, h("p", { class: "font-medium" }, title), h("p", { class: "text-small text-muted-foreground" }, detail), h("div", { class: "flex flex-wrap gap-2" }, step.sections.slice(0, 6).map((/** @type {any} */ section) => h("a", { href: step.key === "add_loading" ? `/teacher-loading?section=${section.id}` : `/schedule/sections/${section.id}`, class: "btn btn-outline" }, section.label))));
+                return h("li", { class: "card space-y-2 p-4" }, h("p", { class: "font-medium" }, title), h("p", { class: "text-small text-muted-foreground" }, detail), h("div", { class: "flex flex-wrap gap-2" }, step.sections.slice(0, 6).map((/** @type {any} */ section) => h("a", { href: step.key === "revise" || step.key === "submit" ? `/schedule/sections/${section.id}` : `/plotter/sections/${section.id}/subjects`, class: "btn btn-outline" }, section.label))));
               })))
             : null,
           h("div", { class: "grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]" }, stepsList(data.steps), overloaded(data.overloaded_teachers)),

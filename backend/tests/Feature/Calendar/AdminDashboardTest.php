@@ -130,7 +130,7 @@ it('shows a new year as not set up', function () {
 describe('checklist', function () {
     it('needs an active term', function () {
         expect(checklistItem($this, 'calendar'))
-            ->toMatchArray(['done' => true, 'detail' => 'First Term, SY 2026-2027 is active.']);
+            ->toMatchArray(['done' => true, 'detail' => 'First Term, S.Y. 2026-2027 is active.']);
     });
 
     it('needs the school profile', function () {
@@ -167,7 +167,7 @@ describe('checklist', function () {
     });
 
     describe('time slots', function () {
-        function addPattern(object $test, string $days, bool $withSlot = true, string $shift = 'WHOLE_DAY'): void
+        function addPattern(object $test, string $days, bool $withSlot = true, string $shift = 'AM'): void
         {
             $patternId = DB::table('day_patterns')->insertGetId([
                 'school_year_id' => $test->yearId, 'level' => 'JHS', 'shift' => $shift, 'name' => $days, 'days' => $days,
@@ -190,7 +190,7 @@ describe('checklist', function () {
             addPattern($this, '{1,2,3,4}');
 
             expect(checklistItem($this, 'time_slots'))
-                ->toMatchArray(['done' => false, 'detail' => 'JHS WHOLE DAY: no periods on Friday']);
+                ->toMatchArray(['done' => false, 'detail' => 'JHS AM: no periods on Friday']);
         });
 
         it('does not count a bell schedule with no periods', function () {

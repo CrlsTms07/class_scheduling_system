@@ -41,6 +41,7 @@ class SchedulerDashboardService
         $teacherIds = DB::table('section_subjects')
             ->where('term_id', $term->id)
             ->whereIn('section_id', $sections->pluck('id'))
+            ->whereNotNull('teacher_id')
             ->pluck('teacher_id')
             ->unique()
             ->all();
@@ -118,7 +119,6 @@ class SchedulerDashboardService
                     'activities' => Activity::where('school_year_id', $term->school_year_id)->visibleTo($user)->count(),
                 ],
             ],
-            $rooms,
             [
                 'key' => 'sections',
                 'done' => $models->isNotEmpty() && $models->every(fn (Section $section) => $section->adviser_id !== null && $section->home_room_id !== null),
@@ -128,6 +128,8 @@ class SchedulerDashboardService
                     'without_room' => $models->whereNull('home_room_id')->count(),
                 ],
             ],
+            // Sections before Rooms & Buildings (Nov 25, 2026): a room can be added from the section form.
+            $rooms,
             [
                 'key' => 'loading',
                 'done' => $models->isNotEmpty() && $everySectionLoaded && $loaded >= $needed,

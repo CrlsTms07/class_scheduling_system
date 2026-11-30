@@ -14,7 +14,7 @@ import { releaseToasts } from "./toast.js";
  * @property {string} [description]
  * @property {import("@/lib/dom.js").Child} body
  * @property {import("@/lib/dom.js").Child} [footer]  the buttons, main action last
- * @property {"sm" | "md" | "lg"} [size]
+ * @property {"sm" | "md" | "lg" | "xl"} [size]
  * @property {() => void} [onClose]
  */
 
@@ -23,7 +23,7 @@ import { releaseToasts } from "./toast.js";
  * @param {DialogOptions} options
  */
 export function openDialog({ title, description, body, footer, size = "md", onClose }) {
-  const widths = { sm: "sm:max-w-sm", md: "sm:max-w-lg", lg: "sm:max-w-3xl" };
+  const widths = { sm: "sm:max-w-sm", md: "sm:max-w-lg", lg: "sm:max-w-3xl", xl: "sm:max-w-5xl" };
   const titleId = `dialog-title-${Math.random().toString(36).slice(2, 8)}`;
 
   const dialog = /** @type {HTMLDialogElement} */ (

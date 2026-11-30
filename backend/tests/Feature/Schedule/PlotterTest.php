@@ -393,15 +393,16 @@ describe('plotter data', function () {
     });
 
     it('flags a teacher whose shift does not cover the entry', function () {
-        $slot = slotOf('Monday – Thursday', 10);
+        // An AM-session class at 6:30 AM, taught by a teacher of the PM Session (12:30 PM onwards).
+        $slot = slotOf('Monday – Thursday', 1);
         assign($this, $this->sectionA, $slot, mathInSlot($this->sectionA, [1]))->assertOk();
 
         $loading = loadingFor($this->sectionA, 'Enhanced Mathematics');
-        DB::table('teachers')->where('id', $loading->teacher_id)->update(['shift' => 'AM']);
+        DB::table('teachers')->where('id', $loading->teacher_id)->update(['shift' => 'PM']);
         $patternId = DB::table('day_patterns')->insertGetId([
-            'school_year_id' => $this->sectionA->school_year_id, 'level' => 'JHS', 'shift' => 'AM', 'name' => 'Morning', 'days' => '{1,2,3,4,5}',
+            'school_year_id' => $this->sectionA->school_year_id, 'level' => 'JHS', 'shift' => 'PM', 'name' => 'Afternoon', 'days' => '{1,2,3,4,5}',
         ]);
-        DB::table('time_slots')->insert(['day_pattern_id' => $patternId, 'period_no' => 1, 'start_time' => '06:30', 'end_time' => '12:00']);
+        DB::table('time_slots')->insert(['day_pattern_id' => $patternId, 'period_no' => 1, 'start_time' => '12:30', 'end_time' => '18:00']);
 
         $flags = $this->getJson("/api/terms/{$this->termId}/sections/{$this->sectionA->id}/plotter")->json('data.flags');
 

@@ -31,7 +31,7 @@ beforeEach(function () {
 function shsPattern(object $test): int
 {
     return DB::table('day_patterns')->insertGetId([
-        'school_year_id' => $test->yearId, 'level' => 'SHS', 'shift' => 'WHOLE_DAY', 'name' => 'Blocks', 'days' => '{1,2,3,4,5}',
+        'school_year_id' => $test->yearId, 'level' => 'SHS', 'shift' => 'AM', 'name' => 'Blocks', 'days' => '{1,2,3,4,5}',
     ]);
 }
 
@@ -44,7 +44,7 @@ describe('the ShsScheduleSeeder', function () {
 
         expect($slots->map(fn ($slot) => substr($slot->start_time, 0, 5).'-'.substr($slot->end_time, 0, 5))->all())
             ->toBe(['06:00-08:00', '08:00-10:00', '10:00-10:20', '10:20-12:20', '12:20-13:20', '13:20-14:50'])
-            ->and($slots->where('is_break', true)->pluck('label')->all())->toBe(['Recess', 'Lunch'])
+            ->and($slots->where('is_break', true)->pluck('label')->all())->toBe(['BREAK', 'BREAK'])
             ->and($slots->where('is_async', true)->count())->toBe(1)
             ->and($slots->last()->is_async)->toBeTrue()
             ->and($slots->whereNotNull('period_no')->pluck('period_no')->all())->toBe([1, 2, 3, 4])
@@ -85,7 +85,7 @@ describe('"Use the Senior High blocks" on Class Hours', function () {
     it('is for Senior High only', function () {
         $admin = User::factory()->create()->assignRole('super_admin');
         $jhs = DB::table('day_patterns')->insertGetId([
-            'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'WHOLE_DAY', 'name' => 'Empty JHS', 'days' => '{1}',
+            'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'AM', 'name' => 'Empty JHS', 'days' => '{1}',
         ]);
 
         $this->actingAs($admin)->postJson("/api/day-patterns/{$jhs}/slots/preset", ['preset' => 'shs_blocks'])
@@ -125,7 +125,7 @@ describe('the weekly minutes of a Senior High subject', function () {
 
         $flag = blockFlag($this);
         expect($flag['severity'])->toBe('amber')
-            ->and($flag['message'])->toBe('General Mathematics Block needs 240 face-to-face minutes (2 blocks of 120 mins) and 90 asynchronous minutes a week; it has 120 face-to-face and 0 asynchronous.');
+            ->and($flag['message'])->toBe('General Mathematics Block: 1 of 2 face-to-face blocks, no asynchronous session yet. To fix: place 1 more face-to-face block (tap the subject, then a lit F2F period), then place it once in the asynchronous session (the Async row).');
     });
 
     it('is satisfied by 2 blocks on 2 days and the asynchronous session, and shows them apart', function () {
@@ -141,22 +141,41 @@ describe('the weekly minutes of a Senior High subject', function () {
             ->and($loading['target'])->toBe(['sessions' => 2, 'minutes' => 240, 'async_minutes' => 90]);
     });
 
-    it('puts Homeroom Guidance in the first 60 minutes of a 120-minute block, like the class program', function () {
+    it('puts Homeroom Guidance in the second hour of a 120-minute block by default, like the class program (Nov 25, 2026)', function () {
         DB::table('subjects')->where('id', $this->loading->subject_id)->update(['name' => 'Homeroom Guidance']);
 
         placeBlock($this, $this->blockA, 1);
 
         $entry = DB::table('schedule_entries')->where('section_subject_id', $this->loading->id)->first();
-        expect(substr($entry->start_time, 0, 5))->toBe('06:00')
-            ->and(substr($entry->end_time, 0, 5))->toBe('07:00');
+        expect(substr($entry->start_time, 0, 5))->toBe('07:00')
+            ->and(substr($entry->end_time, 0, 5))->toBe('08:00');
 
         $data = $this->getJson("/api/terms/{$this->term->id}/sections/{$this->section->id}/plotter")->json('data');
         expect(collect($data['flags'])->whereIn('type', ['minutes_over', 'shs_blocks'])->all())->toBe([])
             ->and($data['loading'][0]['required_minutes'])->toBe(60)
-            ->and($data['loading'][0]['scheduled_minutes'])->toBe(60)
-            // It still shows in the 6:00 row of the grid.
-            ->and($data['entries'][0]['start_time'])->toStartWith('06:00');
+            ->and($data['loading'][0]['scheduled_minutes'])->toBe(60);
+    });
 
+    it('puts Homeroom Guidance in the first hour when chosen', function () {
+        DB::table('subjects')->where('id', $this->loading->subject_id)->update(['name' => 'Homeroom Guidance']);
+
+        $this->putJson("/api/terms/{$this->term->id}/sections/{$this->section->id}/slots/{$this->blockA}", [
+            'section_subject_id' => $this->loading->id, 'room_id' => $this->room, 'days' => [1], 'homeroom_hour' => 'first',
+        ])->assertOk();
+
+        $entry = DB::table('schedule_entries')->where('section_subject_id', $this->loading->id)->first();
+        expect(substr($entry->start_time, 0, 5))->toBe('06:00')
+            ->and(substr($entry->end_time, 0, 5))->toBe('07:00');
+    });
+
+    it('prints Homeroom Guidance in its block on the Senior High Class Program', function () {
+        DB::table('subjects')->where('id', $this->loading->subject_id)->update(['name' => 'Homeroom Guidance']);
+        placeBlock($this, $this->blockA, 1);
+
+        $data = app(\App\Services\ReportService::class)->classProgramData($this->term, $this->section->fresh());
+        $block = collect($data['weekly']['rows'])->first(fn ($row) => str_starts_with((string) $row['time'], '6:00'));
+
+        expect($block['cells'][1]['subject'] ?? null)->toBe('Homeroom Guidance');
     });
 
     it('moves a Homeroom class to another block and still takes only 60 minutes there', function () {
@@ -167,7 +186,44 @@ describe('the weekly minutes of a Senior High subject', function () {
             'from_slot_id' => $this->blockA, 'from_days' => [1], 'days' => [2],
         ])->assertOk();
 
+        // It keeps its part: the second hour of the block, on the new day.
         $entry = DB::table('schedule_entries')->where('section_subject_id', $this->loading->id)->first();
-        expect(substr($entry->end_time, 0, 5))->toBe('07:00');
+        expect($entry->day_of_week)->toBe(2)
+            ->and(substr($entry->start_time, 0, 5))->toBe('07:00')
+            ->and(substr($entry->end_time, 0, 5))->toBe('08:00');
+    });
+});
+
+describe('the Senior High AM session (Nov 25, 2026)', function () {
+    it('ends face-to-face periods by 12:20 PM, with the BREAK and the asynchronous session after', function () {
+        $pattern = shsPattern($this);
+        $day = [
+            ['is_break' => false, 'label' => null, 'start_time' => '06:00', 'end_time' => '08:00'],
+            ['is_break' => false, 'label' => null, 'start_time' => '08:00', 'end_time' => '10:00'],
+            ['is_break' => true, 'label' => 'BREAK', 'start_time' => '10:00', 'end_time' => '10:20'],
+            ['is_break' => false, 'label' => null, 'start_time' => '10:20', 'end_time' => '12:20'],
+            ['is_break' => true, 'label' => 'BREAK', 'start_time' => '12:20', 'end_time' => '13:20'],
+            ['is_break' => false, 'is_async' => true, 'label' => 'Asynchronous session', 'start_time' => '13:20', 'end_time' => '14:50'],
+        ];
+        $this->postJson("/api/day-patterns/{$pattern}/slots/preset", ['slots' => $day])->assertCreated();
+
+        $late = $day;
+        $late[3]['end_time'] = '12:40';
+        $late[4]['start_time'] = '12:40';
+        $this->postJson("/api/day-patterns/{$pattern}/slots/preset", ['slots' => $late])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['slots' => 'end by 12:20 PM']);
+
+        $patterns = collect($this->getJson("/api/school-years/{$this->yearId}/day-patterns")->json('data'))->keyBy('id');
+        expect($patterns[$pattern]['face_to_face_until'])->toBe('12:20');
+    });
+
+    it('refuses a class time typed while plotting that runs past 12:20 PM', function () {
+        shsPattern($this);
+        $section = Section::create(['school_year_id' => $this->yearId, 'grade_level_id' => $this->grade11, 'name' => 'Typed 11', 'shift' => 'AM']);
+
+        $this->postJson("/api/terms/{$this->term->id}/sections/{$section->id}/periods", ['days' => [1], 'start_time' => '11:30', 'end_time' => '12:40'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['end_time' => 'end by 12:20 PM']);
     });
 });

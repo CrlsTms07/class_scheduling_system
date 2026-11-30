@@ -26,7 +26,7 @@ it('gives each demo account its role and grade-level scope', function () {
         ->and($scope('master.teacher@deped.gov.ph'))->toBe([11, 12]);
 });
 
-it('creates the JHS Monday to Thursday and Friday bell schedules from the official form', function () {
+it('creates the JHS Monday to Thursday and Friday bell schedules of the AM session (Nov 25, 2026)', function () {
     $minutesFor = fn (string $pattern) => DB::table('time_slots')
         ->join('day_patterns', 'day_patterns.id', '=', 'time_slots.day_pattern_id')
         ->where('day_patterns.name', $pattern)
@@ -34,10 +34,12 @@ it('creates the JHS Monday to Thursday and Friday bell schedules from the offici
         ->selectRaw('SUM(CASE WHEN is_break THEN 0 ELSE EXTRACT(EPOCH FROM (end_time - start_time)) / 60 END) AS class_total')
         ->first();
 
-    expect((int) $minutesFor('Monday – Thursday')->total)->toBe(595)
-        ->and((int) $minutesFor('Monday – Thursday')->class_total)->toBe(555)
-        ->and((int) $minutesFor('Friday')->total)->toBe(600)
-        ->and((int) $minutesFor('Friday')->class_total)->toBe(560);
+    // Ends by 12:20 PM, the end of the Junior High AM session (Nov 26, 2026).
+    expect((int) $minutesFor('Monday – Thursday')->total)->toBe(350)
+        ->and((int) $minutesFor('Monday – Thursday')->class_total)->toBe(330)
+        ->and((int) $minutesFor('Friday')->total)->toBe(340)
+        ->and((int) $minutesFor('Friday')->class_total)->toBe(320)
+        ->and(DB::table('day_patterns')->where('level', 'JHS')->pluck('shift')->unique()->all())->toBe(['AM']);
 });
 
 it('has exactly one active term and loaded sample sections', function () {

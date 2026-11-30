@@ -77,40 +77,32 @@ describe('submitting', function () {
         $this->actingAs($this->glc);
     });
 
-    it('moves draft entries to pending once every flag is acknowledged', function () {
-        entryFor($this, $this->sectionA, 'Homeroom Guidance');
+    it('moves draft entries to pending when no flag is left', function () {
+        entryFor($this, $this->sectionA, 'Filipino');
 
-        submitAll($this, $this->sectionA)->assertOk();
+        $this->postJson(plotterUrl($this, $this->sectionA).'/submit', ['note' => 'Ready.'])->assertOk();
 
         expect(entryStatuses($this->sectionA))->toBe(['pending']);
     });
 
-    it('is blocked while a flag is not acknowledged, and says which', function () {
+    it('is blocked while any flag is left, red or amber, and says which (Nov 25, 2026: no acknowledging)', function () {
+        // Homeroom Guidance for 80 minutes is over its 40-minute limit in Junior High (an amber flag).
         entryFor($this, $this->sectionA, 'Homeroom Guidance');
-
-        $this->postJson(plotterUrl($this, $this->sectionA).'/submit', ['acknowledged_flags' => []])
-            ->assertUnprocessable()
-            ->assertJsonPath('code', 'flags_not_acknowledged')
-            ->assertJsonPath('flags.0.acknowledged', false);
-
-        expect(entryStatuses($this->sectionA))->toBe(['draft']);
-    });
-
-    it('remembers acknowledgements, with who and why', function () {
-        entryFor($this, $this->sectionA, 'Homeroom Guidance');
-
         $keys = allFlagKeys($this, $this->sectionA);
 
-        $this->postJson(plotterUrl($this, $this->sectionA).'/submit', [
-            'acknowledged_flags' => $keys,
-            'note' => 'Client approved a shorter week.',
-        ])->assertOk();
+        $this->postJson(plotterUrl($this, $this->sectionA).'/submit', ['acknowledged_flags' => $keys])
+            ->assertUnprocessable()
+            ->assertJsonPath('code', 'flags_to_fix')
+            ->assertJsonPath('flags.0.type', 'minutes_over')
+            ->assertJson(fn ($json) => $json->where('message', fn ($message) => str_starts_with($message, 'Fix every flag before submitting: '))->etc());
 
-        $saved = DB::table('schedule_flag_acknowledgements')->where('section_id', $this->sectionA->id)->first();
+        // A flag acknowledged in the past does not let it through either.
+        DB::table('schedule_flag_acknowledgements')->insert(array_map(fn ($key) => [
+            'term_id' => $this->termId, 'section_id' => $this->sectionA->id, 'flag_key' => $key, 'acknowledged_by' => $this->glc->id,
+        ], $keys));
+        $this->postJson(plotterUrl($this, $this->sectionA).'/submit', [])->assertUnprocessable()->assertJsonPath('code', 'flags_to_fix');
 
-        expect(DB::table('schedule_flag_acknowledgements')->count())->toBe(count($keys))
-            ->and($saved->acknowledged_by)->toBe($this->glc->id)
-            ->and($saved->note)->toBe('Client approved a shorter week.');
+        expect(entryStatuses($this->sectionA))->toBe(['draft']);
     });
 
     it('needs a new acknowledgement when the problem changes', function () {
@@ -131,12 +123,12 @@ describe('submitting', function () {
         expect($filipino['acknowledged'])->toBeFalse();
     });
 
-    it('refuses open slots, which cannot be acknowledged', function () {
+    it('refuses open slots', function () {
         entryFor($this, $this->sectionA, 'Filipino', ['section_subject_id' => null, 'teacher_id' => null]);
 
         submitAll($this, $this->sectionA)
             ->assertUnprocessable()
-            ->assertJsonValidationErrors('section');
+            ->assertJsonPath('code', 'flags_to_fix');
 
         expect(entryStatuses($this->sectionA))->toBe(['draft']);
     });

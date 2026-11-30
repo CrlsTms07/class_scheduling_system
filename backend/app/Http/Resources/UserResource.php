@@ -38,7 +38,7 @@ class UserResource extends JsonResource
                 return $teacher ? ['id' => $teacher->id, 'name' => trim("{$teacher->first_name} {$teacher->last_name}")] : null;
             }),
             'personnel' => $this->teacher
-                ? ['id' => $this->teacher->id, 'name' => $this->teacher->printedName()]
+                ? ['id' => $this->teacher->id, 'name' => $this->teacher->printedName(), 'department_id' => $this->teacher->department_id]
                 : null,
             // Only the Users page needs this, so signing in stays light.
             'cannot_delete_reason' => $this->when(

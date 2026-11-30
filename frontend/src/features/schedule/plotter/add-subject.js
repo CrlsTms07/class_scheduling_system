@@ -1,10 +1,9 @@
 // @ts-check
 /**
- * "+ Add a subject" from the class dialog: gives the section a subject with its teacher, saved in
- * Teacher Loading (the same API and rules, like "Full load" on a 6th subject), without leaving the
- * plotter (team decision, Nov 21, 2026).
+ * "+ Add subjects" from the class dialog: gives the section its subjects for the term, without
+ * teachers (Schedule Plotter step 2, Nov 29, 2026); each subject's teacher is chosen in step 3.
  */
-import { assignTeacher, getSectionLoading, teacherHint } from "@/api/teacher-loading.js";
+import { assignTeacher, getSectionLoading } from "@/api/teacher-loading.js";
 import { openFormDialog } from "@/components/form-dialog.js";
 import { toast } from "@/components/toast.js";
 import { termState } from "@/state/term.js";
@@ -29,30 +28,19 @@ export async function openAddSubject({ termId, section, onAdded, onNoneLeft }) {
 
   /** @type {number | null} */
   let addedSubjectId = null;
+  // Step 2 of the Schedule Plotter (Nov 29, 2026): only the subjects; their teachers come in step 3.
   openFormDialog({
-    title: `Add a subject to ${section.label}`,
-    description: `It is saved in Teacher Loading too, for ${termState.term?.name ?? "this term"}.`,
+    title: `Add subjects to ${section.label}`,
+    description: `For ${termState.term?.name ?? "this term"}. Their teachers are chosen in step 3 (Assign Teacher).`,
     fields: [
-      { name: "subject_id", label: "Subject", type: "select", required: true, options: data.addable.map((item) => ({ value: item.id, label: item.name, hint: item.code ?? undefined })), help: "Not listed? Add its name on the Subjects page first." },
-      {
-        name: "teacher_id",
-        label: "Teacher",
-        type: "select",
-        required: true,
-        options: data.teachers.map((teacher) => {
-          const isFull = teacher.assigned >= teacher.limit;
-          return { value: teacher.id, label: teacher.name, hint: teacherHint(teacher, isFull), disabled: isFull };
-        }),
-        help: "A teacher with a full load (5 subjects) cannot be chosen.",
-      },
+      { name: "subject_ids", label: "Subjects", type: "multi", required: true, value: [], options: data.addable.filter((item) => !/home\s*room|^hgp$/i.test(item.name)).map((item) => ({ value: item.id, label: item.name })), help: "Tap every subject this section takes. Not listed? Add its name on the Subjects page first." },
     ],
-    submitLabel: "Add subject",
+    submitLabel: "Add subjects",
     onSubmit: async (values) => {
-      const subjectName = data.addable.find(({ id }) => id === Number(values.subject_id))?.name;
-      const teacherName = data.teachers.find(({ id }) => id === Number(values.teacher_id))?.name;
-      await assignTeacher(termId, section.id, Number(values.subject_id), Number(values.teacher_id));
-      addedSubjectId = Number(values.subject_id);
-      return `${subjectName} was added to ${section.label}, taught by ${teacherName}.`;
+      const ids = /** @type {number[]} */ (values.subject_ids).map(Number);
+      for (const subjectId of ids) await assignTeacher(termId, section.id, subjectId, null);
+      addedSubjectId = ids[0] ?? null;
+      return ids.length === 1 ? `${data.addable.find(({ id }) => id === ids[0])?.name} was added to ${section.label}.` : `${ids.length} subjects were added to ${section.label}.`;
     },
     onClose: () => {
       if (addedSubjectId !== null) onAdded(addedSubjectId);

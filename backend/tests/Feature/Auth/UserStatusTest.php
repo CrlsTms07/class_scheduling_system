@@ -147,7 +147,7 @@ it('shows the linked personnel record of an account', function () {
     ]);
 
     $this->getJson('/api/users')->assertOk()->assertJsonFragment([
-        'personnel' => ['id' => $teacherId, 'name' => 'Ana Reyes'],
+        'personnel' => ['id' => $teacherId, 'name' => 'Ana Reyes', 'department_id' => null],
     ]);
 });
 

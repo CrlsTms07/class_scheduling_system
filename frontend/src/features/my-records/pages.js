@@ -31,7 +31,7 @@ export async function renderMySchedule(container) {
       h(
         "div",
         { class: "space-y-5 p-4 sm:p-6" },
-        pageHeader({ icon: "calendar-check", title: "My Schedule", description: `Your approved classes in ${term.name}, SY ${term.school_year.name}.`, actions: schedule ? downloadButtons({ basePath: `/terms/${term.id}/my-schedule/program`, label: "My Schedule" }) : null }),
+        pageHeader({ icon: "calendar-check", title: "My Schedule", description: `Your approved classes in ${term.name}, S.Y. ${term.school_year.name}.`, actions: schedule ? downloadButtons({ basePath: `/terms/${term.id}/my-schedule/program`, label: "My Schedule" }) : null }),
         !schedule
           ? h("p", { class: "rounded-lg bg-surface-muted p-3 text-sm" }, NO_RECORD)
           : [

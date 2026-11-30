@@ -31,10 +31,11 @@ export function getSectionLoading(termId, sectionId) {
 
 /**
  * Gives a subject of the section a teacher (or a new one). Placed classes follow the new teacher.
+ * With no teacher (null), the subject is only given to the section (Schedule Plotter step 2).
  * @param {number} termId
  * @param {number} sectionId
  * @param {number} subjectId
- * @param {number} teacherId
+ * @param {number | null} teacherId
  */
 export async function assignTeacher(termId, sectionId, subjectId, teacherId) {
   const { data } = /** @type {{ data: SectionLoading }} */ (await api(`/terms/${termId}/sections/${sectionId}/loading/${subjectId}`, { method: "PUT", body: { teacher_id: teacherId } }));
@@ -92,7 +93,7 @@ export function getTeacherLoad(termId) {
 }
 
 /** @type {Record<Shift, string>} */
-export const SHIFT_LABELS = { WHOLE_DAY: "Whole day", AM: "Morning (AM)", PM: "Afternoon (PM)", PART_TIME: "Part-time" };
+export const SHIFT_LABELS = { WHOLE_DAY: "AM & PM Sessions", AM: "AM Session", PM: "PM Session", PART_TIME: "Mid-Day Session" };
 
 /**
  * A morning teacher cannot fully serve an afternoon section, and the other way around.

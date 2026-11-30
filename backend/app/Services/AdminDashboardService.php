@@ -117,7 +117,7 @@ class AdminDashboardService
             'title' => 'School year and calendar',
             'done' => $active !== null,
             'detail' => $active
-                ? "{$active->name}, SY {$active->schoolYear->name} is active."
+                ? "{$active->name}, S.Y. {$active->schoolYear->name} is active."
                 : 'Nothing is active yet.',
         ];
     }

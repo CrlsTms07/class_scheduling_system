@@ -39,7 +39,7 @@ export async function render(container) {
   /** @type {ApprovalSection[]} */
   let sections = [];
 
-  const kpis = h("div", { class: "grid grid-cols-2 gap-3 xl:grid-cols-4" });
+  const kpis = h("div", { class: "grid gap-3 sm:grid-cols-3" });
   const filters = h("div", { class: "card space-y-4 p-4" });
   const list = h("div", { class: "space-y-3" }, skeletonList(4));
   const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input pl-10", placeholder: "Section or adviser", "aria-label": "Search sections or advisers", oninput: () => { ui.search = searchInput.value; drawList(); } }));
@@ -49,7 +49,7 @@ export async function render(container) {
     h(
       "div",
       { class: "space-y-5 p-4 sm:p-6" },
-      pageHeader({ icon: "circle-check", title: "Approvals", description: `Review the schedules submitted by the Chairpersons and the Master Teacher for ${term.name}, SY ${term.school_year.name}.`, crumbs: [{ label: "Home", to: "/dashboard" }, { label: "Approvals" }] }),
+      pageHeader({ icon: "circle-check", title: "Approvals", description: `Review the schedules submitted by the Chairpersons and the Master Teacher for ${term.name}, S.Y. ${term.school_year.name}.`, crumbs: [{ label: "Home", to: "/dashboard" }, { label: "Approvals" }] }),
       kpis,
       filters,
       list,
@@ -121,7 +121,6 @@ export async function render(container) {
     const scoped = inScope();
     const pending = scoped.filter(({ pending_count: count }) => count > 0);
     const approved = scoped.filter(({ approved_count: count }) => count > 0);
-    const flagged = pending.filter(({ flags }) => flags.length > 0);
     const notSubmitted = scoped.filter(APPROVAL_TABS[2].includes);
     const sum = (/** @type {ApprovalSection[]} */ items, /** @type {"pending_count" | "approved_count"} */ key) => items.reduce((total, item) => total + item[key], 0);
     const card = (/** @type {import("@/components/icons.js").IconName} */ iconName, /** @type {string} */ tone, /** @type {string} */ label, /** @type {number} */ value, /** @type {string} */ note) =>
@@ -130,7 +129,6 @@ export async function render(container) {
       kpis,
       card("clock", "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-100", "Waiting for review", pending.length, `${sum(pending, "pending_count")} classes`),
       card("circle-check", "bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-100", "Approved", approved.length, `${sum(approved, "approved_count")} classes`),
-      card("warning", "bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-100", "Pending with flags", flagged.length, flagged.length ? "Check before approving" : "Nothing to check"),
       card("pencil", "bg-surface-muted text-muted-foreground", "Not submitted", notSubmitted.length, "Still being prepared"),
     );
   };
@@ -139,7 +137,6 @@ export async function render(container) {
     const scoped = inScope();
     const pending = scoped.filter(({ pending_count: count }) => count > 0);
     const approved = scoped.filter(({ approved_count: count }) => count > 0);
-    const flagged = pending.filter(({ flags }) => flags.length > 0);
     const notSubmitted = scoped.filter(APPROVAL_TABS[2].includes);
     const { label, input } = scope();
 
@@ -160,7 +157,7 @@ export async function render(container) {
       h(
         "div",
         { class: "flex flex-col gap-3 rounded-lg border bg-surface-muted p-3 lg:flex-row lg:items-center lg:justify-between" },
-        h("p", { class: "text-sm" }, h("strong", null, `${label}: `), `${pending.length} waiting for review${flagged.length ? `, ${flagged.length} with flags` : ""}.`),
+        h("p", { class: "text-sm" }, h("strong", null, `${label}: `), `${pending.length} waiting for review.`),
         h(
           "div",
           { class: "flex flex-col gap-2 sm:flex-row" },
@@ -176,12 +173,11 @@ export async function render(container) {
   /** @param {ApprovalSection} section */
   const flagSummary = (section) => {
     if (section.flags.length === 0) return h("span", { class: "text-small text-muted-foreground" }, "No flags");
-    const acknowledged = section.flags.filter(({ acknowledged: isAcknowledged }) => isAcknowledged).length;
     return h(
       "details",
       { class: "text-sm" },
-      h("summary", { class: "flex min-h-11 cursor-pointer items-center gap-1 text-warning" }, icon("warning"), `${section.flags.length} ${section.flags.length === 1 ? "flag" : "flags"}${acknowledged ? ` (${acknowledged} acknowledged)` : ""}`),
-      h("ul", { class: "list-disc space-y-1 pl-5 text-small" }, section.flags.map((flag) => h("li", null, flag.message, flag.acknowledged ? " (acknowledged)" : ""))),
+      h("summary", { class: "flex min-h-11 cursor-pointer items-center gap-1 text-warning" }, icon("warning"), `${section.flags.length} ${section.flags.length === 1 ? "flag" : "flags"} (new since it was submitted)`),
+      h("ul", { class: "list-disc space-y-1 pl-5 text-small" }, section.flags.map((flag) => h("li", null, flag.message))),
     );
   };
 

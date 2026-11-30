@@ -21,7 +21,7 @@ beforeEach(function () {
         'start_date' => '2026-06-01', 'end_date' => '2026-09-30', 'is_active' => true,
     ]);
     $patternId = DB::table('day_patterns')->insertGetId([
-        'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'WHOLE_DAY', 'name' => 'Monday – Friday', 'days' => '{1,2,3,4,5}',
+        'school_year_id' => $this->yearId, 'level' => 'JHS', 'shift' => 'AM', 'name' => 'Monday – Friday', 'days' => '{1,2,3,4,5}',
     ]);
     DB::table('time_slots')->insert([
         'day_pattern_id' => $patternId, 'period_no' => 1, 'label' => null, 'start_time' => '07:00', 'end_time' => '07:45', 'is_break' => false,
@@ -152,6 +152,10 @@ describe('deleting a track', function () {
 describe('deleting a personnel option', function () {
     it('removes one nobody uses', function (string $type, string $table) {
         $id = DB::table($table)->insertGetId(['name' => 'Typo']);
+        if ($type === 'departments') {
+            // Only the Admin keeps the list of departments (Nov 25, 2026).
+            $this->actingAs(User::factory()->create()->assignRole('super_admin'));
+        }
 
         $this->deleteJson("/api/personnel-options/{$type}/{$id}")->assertOk();
 
@@ -167,6 +171,8 @@ describe('deleting a personnel option', function () {
         $designation = DB::table('designations')->where('name', 'Teacher I')->value('id');
         DB::table('teachers')->where('id', $this->teacherId)->update(['department_id' => $department, 'designation_id' => $designation]);
 
+        $this->deleteJson("/api/personnel-options/departments/{$department}")->assertForbidden();
+        $this->actingAs(User::factory()->create()->assignRole('super_admin'));
         $this->deleteJson("/api/personnel-options/departments/{$department}")->assertUnprocessable()->assertJsonValidationErrors('option');
         $this->deleteJson("/api/personnel-options/designations/{$designation}")->assertUnprocessable()->assertJsonValidationErrors('option');
     });

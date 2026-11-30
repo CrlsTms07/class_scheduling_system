@@ -184,7 +184,7 @@ describe("list editor (tracks, departments, designations, tasks)", () => {
     let items = [{ id: 1, name: "Academic" }];
     const add = vi.fn(async (/** @type {string} */ name) => { items = [...items, { id: 2, name }]; });
     const remove = vi.fn(async (/** @type {{ id: number }} */ item) => { items = items.filter((other) => other.id !== item.id); });
-    openListEditor({ title: "Tracks", load: async () => [{ label: "Tracks", noun: "track", items, add, remove }] });
+    openListEditor({ title: "Tracks", load: async () => [{ label: "Tracks", noun: "track", items, add: /** @type {any} */ (add), remove: /** @type {any} */ (remove) }] });
     await settle();
     const dialog = lastDialog();
     expect(dialog.textContent).toContain("Academic");

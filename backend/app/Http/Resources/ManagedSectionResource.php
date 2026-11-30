@@ -34,7 +34,7 @@ class ManagedSectionResource extends JsonResource
             'co_adviser' => $this->coAdviser?->printedName(),
             'home_room_id' => $this->home_room_id,
             'home_room' => $this->homeRoom?->label(),
-            'class_size' => $this->class_size,
+            'created_at' => $this->created_at ? substr((string) $this->created_at, 0, 10) : null,
             'locked_reason' => app(SectionService::class)->whyLocked($this->resource),
             'delete_blocked_reason' => app(SectionService::class)->whyCannotDelete($this->resource),
             'loading_count' => DB::table('section_subjects')->where('section_id', $this->id)->count(),

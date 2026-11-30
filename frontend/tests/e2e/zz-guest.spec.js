@@ -34,11 +34,11 @@ test("shows a section only once it is approved, with the adviser and no teacher 
 
   // The Chairperson submits Sample B (it already has Values Education on Friday), the Admin approves it.
   await signIn(page, "glc@deped.gov.ph");
-  await page.goto(`/schedule/sections/${SECTION_B}`);
+  await page.goto(`/plotter/sections/${SECTION_B}/subjects`);
   await expect(page.getByRole("heading", { level: 1, name: "Grade 7 – Sample B" })).toBeVisible();
   await expect(page.getByText(/^Subjects ·/)).toBeVisible();
-  if ((await page.getByRole("button", { name: /^Add class on Friday at 3:50 PM/ }).count()) > 0) {
-    await page.getByRole("button", { name: /^Add class on Friday at 3:50 PM/ }).first().click();
+  if ((await page.getByRole("button", { name: /^Add class on Friday at 11:30 AM/ }).count()) > 0) {
+    await page.getByRole("button", { name: /^Add class on Friday at 11:30 AM/ }).first().click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Subject", { exact: true }).click();
     await page.getByLabel("Search subject").fill("Values Education");
@@ -46,6 +46,7 @@ test("shows a section only once it is approved, with the adviser and no teacher 
     await dialog.getByRole("button", { name: "Add class" }).click();
     await expect(page.getByText("Values Education was added.")).toBeVisible();
   }
+  await page.goto(`/schedule/sections/${SECTION_B}`);
   await page.getByRole("button", { name: "Submit for approval" }).click();
   const submit = page.getByRole("dialog");
   for (const box of await submit.getByRole("checkbox").all()) await box.check();

@@ -89,7 +89,7 @@ describe("the Add / Edit class dialog", () => {
     await flush();
 
     expect(document.querySelector("dialog [role=alert]")?.textContent ?? "").not.toContain("Choose a period");
-    expect(api.assignSlot).toHaveBeenCalledWith(1, 2, { slotId: 12, section_subject_id: 50, room_id: 7, days: [5] });
+    expect(api.assignSlot).toHaveBeenCalledWith(1, 2, { slotId: 12, section_subject_id: 50, room_id: 7, days: [5], homeroom_hour: "first" });
   });
 
   it("waits for the free periods when Add class is pressed right away", async () => {
@@ -105,7 +105,7 @@ describe("the Add / Edit class dialog", () => {
     answer([{ slot_id: 12, minutes: 40, free_days: [5], busy: [] }]);
     await flush();
     await flush();
-    expect(api.assignSlot).toHaveBeenCalledWith(1, 2, { slotId: 12, section_subject_id: 50, room_id: 7, days: [5] });
+    expect(api.assignSlot).toHaveBeenCalledWith(1, 2, { slotId: 12, section_subject_id: 50, room_id: 7, days: [5], homeroom_hour: "first" });
   });
 
   it("shows every period as a block: free ones to choose, full ones disabled with the reason (UI requirement 6)", async () => {
@@ -127,38 +127,32 @@ describe("the Add / Edit class dialog", () => {
     expect(document.querySelector("dialog")?.textContent).toContain("6:30 AM – 7:10 AM is not offered. Friday: Teacher Sample 1 is teaching Grade 7 – Sample A.");
   });
 
-  it("says where the subjects come from when the section has no teacher loading, with a link to it", async () => {
+  it("says the section has no subjects yet, with a way to add them (no Teacher Loading page any more)", async () => {
     openClassDialog({ plotter: { ...PLOTTER, loading: [] }, termId: 1, target: { day: 1 } });
     await flush();
 
     const dialog = document.querySelector("dialog");
-    expect(dialog?.textContent).toContain(`No subject is ready for ${PLOTTER.section.label} yet.`);
-    const link = /** @type {HTMLAnchorElement} */ ([...(dialog?.querySelectorAll("a") ?? [])].find((item) => item.textContent?.startsWith("Open Teacher Loading")));
-    expect(link.getAttribute("href")).toBe(`/teacher-loading?section=${PLOTTER.section.id}`);
+    expect(dialog?.textContent).toContain(`${PLOTTER.section.label} has no subjects yet.`);
+    expect(dialog?.textContent).not.toContain("Teacher Loading");
+    expect(button("Add subjects")).toBeDefined();
     expect(button("Activity")).toBeDefined();
   });
 
-  it("adds a subject with its teacher right here, saved in Teacher Loading, and chooses it", async () => {
+  it("adds subjects without teachers right here (step 2), and chooses the first", async () => {
     openClassDialog({ plotter: { ...PLOTTER, loading: [] }, termId: 1, target: { day: 1 } });
     await flush();
-    click(button("Add a subject here"));
+    click(button("Add subjects"));
     await flush();
 
     const form = [...document.querySelectorAll("dialog")].at(-1);
-    expect(form?.textContent).toContain("Add a subject to Grade 7 – Sample B");
-    const pick = async (/** @type {string} */ label, /** @type {string} */ option) => {
-      click(/** @type {HTMLElement} */ ([...(form?.querySelectorAll("button") ?? [])].find((item) => item.textContent?.startsWith(label) || item.getAttribute("aria-label")?.startsWith(label) || item.closest("div")?.querySelector("label")?.textContent?.startsWith(label) && item.getAttribute("aria-haspopup"))));
-      await flush();
-      click(/** @type {HTMLElement} */ ([...document.querySelectorAll('[role="option"]')].find((item) => item.textContent?.includes(option))));
-      await flush();
-    };
-    await pick("Subject", "Physical Education");
-    await pick("Teacher", "Teacher Sample 2");
-    click(/** @type {HTMLElement} */ ([...(form?.querySelectorAll("button") ?? [])].find((item) => item.textContent?.trim() === "Add subject")));
+    expect(form?.textContent).toContain("Add subjects to Grade 7 – Sample B");
+    expect(form?.querySelector("[aria-haspopup]")).toBeNull(); // no teacher to choose here
+    click(/** @type {HTMLElement} */ ([...(form?.querySelectorAll("button") ?? [])].find((item) => item.textContent?.trim() === "Physical Education")));
+    click(/** @type {HTMLElement} */ ([...(form?.querySelectorAll("button") ?? [])].find((item) => item.textContent?.trim() === "Add subjects")));
     await flush();
     await flush();
 
-    expect(loadingApi.assignTeacher).toHaveBeenCalledWith(1, 2, 6, 9);
+    expect(loadingApi.assignTeacher).toHaveBeenCalledWith(1, 2, 6, null);
     expect(api.getPlotter).toHaveBeenCalledWith(1, 2);
     expect(document.querySelector("dialog")?.textContent).toContain("Physical Education");
     expect(document.querySelector("dialog")?.textContent).not.toContain("No subject is ready");

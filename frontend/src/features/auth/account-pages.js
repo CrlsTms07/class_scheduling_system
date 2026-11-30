@@ -97,9 +97,9 @@ async function schoolEmail() {
 /** @type {import("@/router.js").RenderPage} */
 export async function renderSignUp(container) {
   const fields = {
-    first_name: field({ label: "First name", name: "first_name", autocomplete: "given-name", required: true, maxLength: 60 }),
-    middle_name: field({ label: "Middle name", name: "middle_name", autocomplete: "additional-name", maxLength: 60 }),
-    last_name: field({ label: "Last name", name: "last_name", autocomplete: "family-name", required: true, maxLength: 60 }),
+    first_name: field({ label: "First Name", name: "first_name", autocomplete: "given-name", required: true, maxLength: 60 }),
+    middle_name: field({ label: "Middle Name", name: "middle_name", autocomplete: "additional-name", maxLength: 60 }),
+    last_name: field({ label: "Last Name", name: "last_name", autocomplete: "family-name", required: true, maxLength: 60 }),
     suffix: field({ label: "Suffix", name: "suffix", maxLength: 10, help: "Like Jr. or III" }),
     email: field({ label: "Email", name: "email", type: "email", autocomplete: "email", required: true, help: "Your official DepEd email (@deped.gov.ph)" }),
     password: passwordField({ label: "Password", name: "password", autocomplete: "new-password", help: "8 or more characters, with upper and lower case, a number and a symbol." }),
@@ -121,8 +121,8 @@ export async function renderSignUp(container) {
         formError.hidden = true;
         const values = Object.fromEntries(Object.entries(fields).map(([name, item]) => [name, name.startsWith("password") ? item.input.value : item.value()]));
         const problems = {
-          first_name: values.first_name ? null : "First name is required",
-          last_name: values.last_name ? null : "Last name is required",
+          first_name: values.first_name ? null : "First Name is required",
+          last_name: values.last_name ? null : "Last Name is required",
           email: depEdEmailError(values.email),
           password: passwordError(values.password),
           password_confirmation: values.password_confirmation === values.password ? null : "Passwords do not match",

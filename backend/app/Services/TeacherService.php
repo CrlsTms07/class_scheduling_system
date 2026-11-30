@@ -36,6 +36,7 @@ class TeacherService
 
         $loads = DB::table('section_subjects')
             ->where('term_id', $term->id)
+            ->whereNotNull('teacher_id')
             ->selectRaw('teacher_id, COUNT(*) AS assigned')
             ->groupBy('teacher_id')
             ->pluck('assigned', 'teacher_id');
@@ -103,6 +104,8 @@ class TeacherService
                 // A Chairperson edits Junior High teachers, the Master Teacher Senior High ones, the Admin all.
                 'can_edit' => ! $readOnly->has($teacher->id),
                 'assigned' => (int) ($loads[$teacher->id] ?? 0),
+                // Loads on the Teachers list (Nov 29, 2026): subjects plus 1 for an advisory (Nov 22, 2026).
+                'loads' => (int) ($loads[$teacher->id] ?? 0) + ($advisories->has($teacher->id) ? 1 : 0),
                 'task_ids' => ($tasks[$teacher->id] ?? collect())->pluck('task_id')->map(fn ($id) => (int) $id)->values(),
                 'qualifications' => ($qualifications[$teacher->id] ?? collect())->map(fn ($row) => [
                     'degree_level' => $row->degree_level,

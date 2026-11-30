@@ -1,8 +1,8 @@
 // @ts-check
 /**
  * Users & Roles (Admin): sign-ups waiting to be activated (one by one, or "Activate selected as
- * Teacher"), each account's role, grade levels and teacher record, a temporary password with a
- * required change, and deactivate, reactivate or delete.
+ * Teacher"), each account's role, grade levels, teacher record and its department, the list of
+ * departments (Nov 25, 2026), and deactivate, reactivate or delete.
  */
 import { h, replace } from "@/lib/dom.js";
 import { icon } from "@/components/icons.js";
@@ -11,6 +11,7 @@ import { dataList } from "@/components/data-list.js";
 import { skeletonList } from "@/components/loading.js";
 import { emptyState, pageHeader } from "@/components/page-header.js";
 import { searchableSelect } from "@/components/searchable-select.js";
+import { openListEditor } from "@/components/list-editor.js";
 import { toast } from "@/components/toast.js";
 import { errorMessage } from "@/api/client.js";
 import { changeRecord, getRecords } from "@/api/records.js";
@@ -28,15 +29,40 @@ export async function render(container) {
   const ui = { search: "", status: "" };
   const content = h("div", { class: "space-y-5" }, skeletonList(5));
   /** @type {any} */
-  let access = { grade_levels: [], teachers: [] };
+  let access = { grade_levels: [], teachers: [], departments: [] };
 
   const fullName = (/** @type {any} */ user) => `${user.first_name} ${user.last_name}`;
+
+  /**
+   * The departments teachers are given (Nov 25, 2026): kept here by the Admin, by level, and only
+   * chosen from on the Teachers page. One still given to a teacher cannot be deleted.
+   */
+  const editDepartments = () =>
+    openListEditor({
+      title: "Departments",
+      description: "Add or delete a department. Teachers are given one here (with their account) or on the Teachers page.",
+      load: async () => {
+        const loaded = await getRecords("/users/access-options");
+        return /** @type {const} */ ([["JHS", "Junior High"], ["SHS", "Senior High"]]).map(([level, label]) => ({
+          label: `${label} departments`,
+          noun: "department",
+          items: loaded.departments.filter((/** @type {any} */ department) => department.level === level || (level === "JHS" && department.level === null)),
+          add: (/** @type {string} */ name) => changeRecord("/personnel-options/departments", "POST", { name, level }),
+          remove: (/** @type {{ id: number }} */ department) => changeRecord(`/personnel-options/departments/${department.id}`, "DELETE"),
+        }));
+      },
+    });
 
   /** What the Admin does with one account. */
   const accountDialog = async (/** @type {any} */ user) => {
     access = await getRecords("/users/access-options");
     const isSelf = user.id === session.user?.id;
-    const state = { role: user.role ?? "", grades: new Set(user.grade_levels.map((/** @type {any} */ grade) => grade.id)), teacherId: user.personnel?.id ?? user.matching_personnel?.id ?? null };
+    const state = { role: user.role ?? "", grades: new Set(user.grade_levels.map((/** @type {any} */ grade) => grade.id)), teacherId: user.personnel?.id ?? user.matching_personnel?.id ?? null, departmentId: user.personnel?.department_id ?? null };
+    /** The department already on a teacher record, shown when that record is chosen. */
+    const departmentOf = (/** @type {number | null} */ teacherId) => (teacherId === user.personnel?.id ? user.personnel?.department_id : access.teachers.find((/** @type {any} */ teacher) => teacher.id === teacherId)?.department_id) ?? null;
+    if (state.departmentId === null) state.departmentId = departmentOf(state.teacherId);
+    const departmentArea = h("div");
+    const drawDepartment = () => replace(departmentArea, searchableSelect({ label: "Department", value: state.departmentId ?? "", disabled: !state.teacherId, options: [{ value: "", label: "Not set" }, ...access.departments.map((/** @type {any} */ department) => ({ value: department.id, label: department.name, hint: department.level === "SHS" ? "Senior High" : department.level === "JHS" ? "Junior High" : undefined }))], help: state.teacherId ? "The teacher's department. Keep the list with Edit departments on this page." : "Choose the teacher record first: the department is kept on it.", onChange: (value) => { state.departmentId = value ? Number(value) : null; } }));
     const levelArea = h("div");
     const drawLevels = () => {
       const level = ROLE_LEVEL[state.role];
@@ -65,7 +91,7 @@ export async function render(container) {
       }
       setBusy(save, true);
       try {
-        await changeRecord(`/users/${user.id}/activation`, "PUT", { role: state.role, grade_level_ids: gradeIds, teacher_id: state.role !== "super_admin" || user.personnel ? state.teacherId : null });
+        await changeRecord(`/users/${user.id}/activation`, "PUT", { role: state.role, grade_level_ids: gradeIds, teacher_id: state.role !== "super_admin" || user.personnel ? state.teacherId : null, department_id: state.teacherId ? state.departmentId : null });
         toast.success(user.status === "pending" ? `${fullName(user)} can now sign in as ${ROLE_LABELS[/** @type {keyof typeof ROLE_LABELS} */ (state.role)]}.` : `${fullName(user)}'s access was saved.`);
         close();
       } catch (error) {
@@ -73,22 +99,6 @@ export async function render(container) {
         setBusy(save, false);
       }
     } }, user.status === "pending" ? "Activate" : "Save access"));
-
-    const resetArea = h("div");
-    const resetButton = /** @type {HTMLButtonElement} */ (h("button", { type: "button", class: "btn btn-outline", onclick: async () => {
-      const isSure = await confirmAction({ title: "Give a temporary password?", message: `${fullName(user)} is signed out everywhere and must choose a new password at the next sign-in.`, confirmLabel: "Yes, give one", danger: false });
-      if (!isSure) return;
-      setBusy(resetButton, true);
-      try {
-        const reply = await changeRecord(`/users/${user.id}/reset-password`, "POST");
-        replace(resetArea, h("div", { role: "status", class: "space-y-1 rounded-lg border border-success/40 bg-success/5 p-3 text-sm" }, h("p", null, reply.message), h("p", { class: "font-mono text-lg font-bold tracking-wider" }, reply.temporary_password), h("p", { class: "field-help" }, "Give it to them in person. It is shown only once.")));
-        toast.success("A temporary password was made.");
-      } catch (error) {
-        toast.error(error);
-      } finally {
-        setBusy(resetButton, false);
-      }
-    } }, icon("lock"), "Give a temporary password"));
 
     const statusAction = async (/** @type {"active" | "inactive"} */ status) => {
       if (status === "inactive" && !(await confirmAction({ title: `Deactivate ${fullName(user)}?`, message: "They are signed out and cannot sign in until reactivated. Their records stay.", confirmLabel: "Yes, deactivate" }))) return;
@@ -124,9 +134,9 @@ export async function render(container) {
           : [
               searchableSelect({ label: "Role", value: state.role, disabled: isSelf, options: Object.entries(ROLE_LABELS).map(([value, label]) => ({ value, label })), onChange: (value) => { state.role = String(value); state.grades.clear(); drawLevels(); } }),
               levelArea,
-              searchableSelect({ label: "Teacher record (for My Schedule)", value: state.teacherId ?? "", options: [{ value: "", label: "None" }, ...access.teachers.map((/** @type {any} */ teacher) => ({ value: teacher.id, label: `${teacher.first_name} ${teacher.last_name}` }))], help: user.matching_personnel && !user.personnel ? `Found on the teachers list: ${user.matching_personnel.name}.` : "Links the account to its personnel record.", onChange: (value) => { state.teacherId = value ? Number(value) : null; } }),
+              searchableSelect({ label: "Teacher record (for My Schedule)", value: state.teacherId ?? "", options: [{ value: "", label: "None" }, ...access.teachers.map((/** @type {any} */ teacher) => ({ value: teacher.id, label: `${teacher.first_name} ${teacher.last_name}` }))], help: user.matching_personnel && !user.personnel ? `Found on the teachers list: ${user.matching_personnel.name}.` : "Links the account to its personnel record.", onChange: (value) => { state.teacherId = value ? Number(value) : null; state.departmentId = departmentOf(state.teacherId); drawDepartment(); } }),
+              departmentArea,
             ],
-        user.status === "active" && !isSelf ? h("div", { class: "space-y-2 border-t pt-4" }, resetButton, resetArea) : null,
         isSelf ? h("p", { class: "field-help" }, "This is your own account: its role cannot be changed here.") : null,
       ),
       footer: [
@@ -137,11 +147,12 @@ export async function render(container) {
       ],
     });
     drawLevels();
+    drawDepartment();
   };
 
   const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input", placeholder: "Name or email", "aria-label": "Search users", oninput: () => { ui.search = searchInput.value; draw(); } }));
 
-  replace(container, h("div", { class: "space-y-5 p-4 sm:p-6" }, pageHeader({ icon: "users", title: "Users & Roles", description: "Who may sign in, with which role and grade levels.", crumbs: [{ label: "Home", to: "/dashboard" }, { label: "Users & Roles" }] }), content));
+  replace(container, h("div", { class: "space-y-5 p-4 sm:p-6" }, pageHeader({ icon: "users", title: "Users & Roles", description: "Who may sign in, with which role, grade levels and department.", crumbs: [{ label: "Home", to: "/dashboard" }, { label: "Users & Roles" }], actions: [h("button", { type: "button", class: "btn btn-outline", onclick: () => editDepartments() }, icon("pencil"), "Edit departments")] }), content));
 
   const draw = async () => {
     try {

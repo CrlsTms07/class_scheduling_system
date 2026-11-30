@@ -116,8 +116,9 @@ class ReportService
             ->get()
             ->map(function (DayPattern $pattern) use ($entries) {
                 $rows = $pattern->timeSlots->map(function ($slot) use ($pattern, $entries) {
+                    // A class belongs to the period it starts in (Homeroom may take only part of it).
                     $slotEntries = $entries->filter(fn (ScheduleEntry $entry) => in_array($entry->day_of_week, $pattern->day_numbers)
-                        && $entry->start_time === $slot->start_time);
+                        && $entry->start_time >= $slot->start_time && $entry->start_time < $slot->end_time);
 
                     return [
                         'time' => $this->printedTime($slot->start_time).' – '.$this->printedTime($slot->end_time),
@@ -219,10 +220,12 @@ class ReportService
                     $isAsync = true;
                 }
 
-                // Both ends must match: two bell schedules can start a period at the same time.
-                $entry = $entries->first(fn (ScheduleEntry $item) => $item->day_of_week === $day
-                    && $item->start_time === $slot->start_time
-                    && $item->end_time === $slot->end_time);
+                // Inside this day's own period: two bell schedules can start a period at the same
+                // time, and Homeroom may take only the first or the last minutes of it.
+                $entry = $daySlot ? $entries->first(fn (ScheduleEntry $item) => $item->day_of_week === $day
+                    && $item->start_time >= $daySlot->start_time
+                    && $item->start_time < $daySlot->end_time
+                    && $item->end_time <= $daySlot->end_time) : null;
 
                 $cells[$day] = $entry ? [
                     'subject' => $entry->subjectName(),

@@ -65,13 +65,13 @@ test("dashboards fit each role", async ({ page }) => {
   await expect(page).toHaveURL(/\/dashboard/);
 });
 
-test("adds a building with a room, a bell schedule from a preset, a subject, a section and a teacher", async ({ page }) => {
+test("adds a building with a room, a subject, a section and a teacher, then its class hours in the Schedule Plotter", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await signIn(page, "admin@deped.gov.ph");
 
   await page.goto("/buildings");
   await page.getByRole("button", { name: "Add building" }).first().click();
-  await fill(page, "Building name", "Annex E2E");
+  await fill(page, "Building Name", "Annex E2E");
   if (await page.getByRole("dialog").getByRole("button", { name: /^Used by/ }).count()) await choose(page, "Used by", "Junior High");
   await page.getByRole("dialog").getByRole("button", { name: "Add building" }).click();
   await expect(page.getByText("Annex E2E was added.")).toBeVisible();
@@ -80,28 +80,14 @@ test("adds a building with a room, a bell schedule from a preset, a subject, a s
   await page.getByRole("dialog").getByRole("button", { name: "Add room" }).click();
   await expect(page.getByText("Room 301 was added.")).toBeVisible();
 
-  await page.goto("/time-slots");
-  await page.getByRole("tab", { name: "Morning (AM)" }).click();
-  await page.getByRole("button", { name: "Add bell schedule" }).first().click();
-  await fill(page, "Name", "AM Monday – Friday");
-  for (const day of ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]) await page.getByRole("dialog").getByRole("button", { name: day }).click();
-  await choose(page, "Shift", "Morning");
-  await page.getByRole("dialog").getByRole("button", { name: "Add bell schedule" }).click();
-  await expect(page.getByText("AM Monday – Friday was added.")).toBeVisible();
-  await page.getByRole("region", { name: "AM Monday – Friday" }).getByRole("button", { name: "Use a preset" }).click();
-  // The morning shift ends at 12:30 PM (Nov 22, 2026): 8 rows of 40-minute periods fit.
-  await choose(page, "Rows", "8 rows");
-  await page.getByRole("dialog").getByRole("spinbutton", { name: /^Minutes per period/ }).fill("40");
-  // The break positions are choices with the time each period ends (only possible ones are offered).
-  await choose(page, "Lunch comes", "After period 5 ");
-  await page.getByRole("dialog").getByRole("button", { name: "Fill the bell schedule" }).click();
-  await expect(page.getByText("AM Monday – Friday now has 8 rows.")).toBeVisible();
-
   await page.goto("/subjects");
   await page.getByRole("button", { name: "Add subject" }).first().click();
   // Name only, checked while typing; the Senior High details are the Admin's.
-  await fill(page, "Subject name", "Robotics E2E");
-  if (await page.getByRole("dialog").getByRole("button", { name: /^For/ }).count()) await choose(page, "For", "Junior High");
+  await fill(page, "Subject Name", "Robotics E2E");
+  // Every subject has a code (Nov 25, 2026); no track here (tracks are for sections).
+  await fill(page, "Code", "ROBO-E2E");
+  await expect(page.getByRole("dialog").getByRole("button", { name: /^Track/ })).toHaveCount(0);
+  if (await page.getByRole("dialog").getByRole("button", { name: /^Department/ }).count()) await choose(page, "Department", "Junior High");
   // Name only: no grade and no minutes (beneficiary review, Nov 21, 2026).
   await expect(page.getByRole("dialog").getByRole("spinbutton", { name: /^Minutes per week/ })).toHaveCount(0);
   await page.getByRole("dialog").getByRole("button", { name: "Add subject" }).click();
@@ -109,8 +95,8 @@ test("adds a building with a room, a bell schedule from a preset, a subject, a s
 
   await page.goto("/teachers");
   await page.getByRole("button", { name: "Add teacher" }).first().click();
-  await fill(page, "First name", "Rosa");
-  await fill(page, "Last name", "Bautista");
+  await fill(page, "First Name", "Rosa");
+  await fill(page, "Last Name", "Bautista");
   await choose(page, "Department of", "Junior High");
   await choose(page, "Department(?! of)", "Mathematics");
   await choose(page, "Designation", "Teacher I");
@@ -120,34 +106,45 @@ test("adds a building with a room, a bell schedule from a preset, a subject, a s
   await expect(page.getByRole("heading", { level: 1, name: /Bautista/ })).toBeVisible();
   await expect(page.getByText("Teacher I · Mathematics")).toBeVisible();
 
-  // The adviser and the room are required (Nov 21, 2026); a room can be added from the dropdown.
+  // The adviser is required (Nov 21, 2026).
   await page.goto("/sections");
   await page.getByRole("button", { name: "Add section" }).first().click();
-  await fill(page, "Section name", "Diligence E2E");
+  await fill(page, "Section Name", "Diligence E2E");
   await choose(page, "Grade level", "Grade 8");
   await page.getByRole("dialog").getByRole("button", { name: "Add section" }).click();
   await expect(page.getByText("Adviser is required")).toBeVisible();
+  // Grade 8 is in the PM Session (Nov 30, 2026): said at once.
+  await expect(page.getByText("Grade 8 sections are in the PM Session.")).toBeVisible();
   await choose(page, "Adviser", "Bautista");
-  await page.getByRole("dialog").getByRole("button", { name: /^Home room/ }).click();
-  await page.getByRole("searchbox", { name: /^Search home room/ }).fill("302");
-  await page.getByRole("option", { name: 'Add "302"' }).click();
-  const roomDialog = page.getByRole("dialog", { name: "Add a room" });
-  await roomDialog.getByRole("button", { name: /^Building/ }).click();
-  await page.getByRole("option", { name: /Annex E2E/ }).first().click();
-  await expect(roomDialog.getByRole("textbox", { name: /^Room number/ })).toHaveValue("302");
-  await roomDialog.getByRole("button", { name: "Add room" }).click();
-  await expect(page.getByText("Room Annex E2E – 302 was added.")).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "Add a section" }).getByRole("button", { name: /^Home room/ })).toContainText("Annex E2E – 302");
+  // No room on the section form (Nov 30, 2026); Grade 8 is a PM Session grade.
+  await expect(page.getByRole("dialog").getByRole("button", { name: /^Home room/ })).toHaveCount(0);
+  // The PM Session, which has no class hours yet.
+  await page.getByRole("dialog", { name: "Add a section" }).getByRole("button", { name: /^Session/ }).click();
+  await page.getByRole("option", { name: "PM Session", exact: true }).click();
   await page.getByRole("dialog", { name: "Add a section" }).getByRole("button", { name: "Add section" }).click();
   await expect(page.getByText("Diligence E2E was added.")).toBeVisible();
+
+  // Class hours are set in step 2 of the Schedule Plotter (Nov 29, 2026: the Class Hours page was
+  // removed): a preset makes the periods and one BREAK, with a preview (Nov 26, 2026).
+  await page.goto("/plotter");
+  await page.getByRole("button", { name: "Add schedule: Grade 8 – Diligence E2E" }).click();
+  const hours = page.getByRole("region", { name: "Class hours" });
+  await expect(hours).toContainText("Junior High · PM Session has no periods yet");
+  await hours.getByRole("button", { name: "Use a preset" }).click();
+  await expect(page.getByRole("dialog").getByRole("spinbutton", { name: /^Minutes between periods/ })).toHaveCount(0);
+  await expect(page.getByRole("dialog").getByRole("spinbutton", { name: /^Lunch minutes/ })).toHaveCount(0);
+  await expect(page.getByRole("dialog").getByRole("list", { name: "Preview of the day" })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText(/^\d+ minutes of classes, inside the PM Session/)).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Make the rows" }).click();
+  await expect(page.getByText(/^Monday – Friday now has \d+ periods and a BREAK/)).toBeVisible();
 });
 
 test("a new sign-up is activated by the Admin", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.context().clearCookies();
   await page.goto("/signup");
-  await page.getByLabel("First name").fill("Liza");
-  await page.getByLabel("Last name").fill("Ramos");
+  await page.getByLabel("First Name").fill("Liza");
+  await page.getByLabel("Last Name").fill("Ramos");
   await page.getByLabel("Email", { exact: true }).fill("liza.ramos@deped.gov.ph");
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Confirm password").fill(PASSWORD);
@@ -184,6 +181,13 @@ test("the school years, report settings, guide, rooms and buildings open", async
   await page.goto("/school-years");
   await page.getByRole("button", { name: "Start a new school year" }).first().click();
   await expect(page.getByRole("dialog").getByText("1. Dates")).toBeVisible();
+  // A school year of one month is refused while the dates are chosen (Nov 25, 2026).
+  // Dates are typed as mm/dd/yyyy (Nov 26, 2026); the slashes come by themselves.
+  await page.getByRole("dialog").getByRole("textbox", { name: "First day" }).pressSequentially("06132027");
+  await expect(page.getByRole("dialog").getByRole("textbox", { name: "First day" })).toHaveValue("06/13/2027");
+  await page.getByRole("dialog").getByRole("textbox", { name: "Last day" }).fill("07/13/2027");
+  await expect(page.getByRole("dialog").getByText(/^Too short: this school year has 22 school days/)).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Next" })).toBeDisabled();
   await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Calendar settings" }).first().click();
   await expect(page.getByRole("dialog").getByRole("heading", { name: /Calendar settings/ })).toBeVisible();
@@ -199,16 +203,18 @@ test("the school years, report settings, guide, rooms and buildings open", async
   await page.getByRole("tab", { name: "Signatories" }).click();
   await expect(page.getByRole("group", { name: "Junior High Class Program: Conforme" })).toBeVisible();
 
-  await page.goto("/schedule");
-  await page.getByRole("tab", { name: "Sample Building" }).click();
-  await page.getByRole("link", { name: "View building" }).click();
+  // The floor plan from Rooms & Buildings; a room's week from the Schedule (Nov 29, 2026).
+  await page.goto("/buildings");
+  await page.getByRole("region", { name: "Sample Building" }).getByRole("link", { name: "View floor plan" }).click();
   await expect(page.getByText(/floor/i).first()).toBeVisible();
+  await page.goto("/schedule");
+  await page.getByRole("tab", { name: "Rooms & Buildings" }).click();
   await page.getByRole("link", { name: /Room 101/ }).first().click();
   await expect(page.getByRole("region", { name: "Monday" })).toBeVisible();
 });
 
 const PAGES = [
-  ["admin@deped.gov.ph", ["/dashboard", "/buildings", "/time-slots", "/subjects", "/sections", "/teachers", "/users", "/school-years", "/report-settings"]],
+  ["admin@deped.gov.ph", ["/dashboard", "/buildings", "/plotter", "/subjects", "/sections", "/teachers", "/users", "/school-years", "/report-settings"]],
   ["teacher@deped.gov.ph", ["/dashboard", "/my-schedule", "/my-profile"]],
 ];
 

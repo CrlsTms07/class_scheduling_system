@@ -156,6 +156,8 @@ describe('SHS rooms', function () {
     beforeEach(function () {
         $grade = DB::table('grade_levels')->where('grade', 11)->value('id');
         $yearId = $this->sectionA->school_year_id;
+        // The seeder's Senior High AM blocks are left out, so each session below has its own.
+        DB::table('day_patterns')->where('school_year_id', $yearId)->where('level', 'SHS')->delete();
         // Each shift has its own bell schedule. 10:00–12:00 and 11:00–13:00 overlap.
         $slots = [];
         foreach (['AM' => [['06:00', '08:00'], ['10:00', '12:00']], 'PM' => [['13:00', '15:00'], ['11:00', '13:00']]] as $shift => $times) {

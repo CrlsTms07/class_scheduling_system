@@ -17,8 +17,7 @@ class SubmitScheduleRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'acknowledged_flags' => ['present', 'array'],
-            'acknowledged_flags.*' => ['string', 'max:80'],
+            // No acknowledging any more (Nov 25, 2026): every flag is fixed before submitting.
             'note' => ['nullable', 'string', 'max:2000'],
         ];
     }

@@ -37,13 +37,13 @@ test.describe.configure({ mode: "serial" });
 test("signs in and shows the term being worked on", async ({ page }) => {
   await signIn(page);
   await expect(page.getByText(/Second Term/).first()).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Main menu" }).getByRole("link", { name: "5 · Teacher Loading" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main menu" }).getByRole("link", { name: "Schedule Plotter" })).toBeVisible();
 });
 
 test("places a class by tapping a subject, then a lit period", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await signIn(page);
-  await page.goto(`/schedule/sections/${SECTION_A}`);
+  await page.goto(`/plotter/sections/${SECTION_A}/subjects`);
   await expect(page.getByRole("heading", { level: 1, name: "Grade 7 – Sample A" })).toBeVisible();
 
   await page.getByRole("button", { name: /Homeroom Guidance/ }).first().click();
@@ -60,7 +60,7 @@ test("places a class by tapping a subject, then a lit period", async ({ page }) 
 test("offers only free periods, and explains a conflict with the same teacher", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await signIn(page);
-  await page.goto(`/schedule/sections/${SECTION_B}`);
+  await page.goto(`/plotter/sections/${SECTION_B}/subjects`);
   await expect(page.getByRole("heading", { level: 1, name: "Grade 7 – Sample B" })).toBeVisible();
 
   // The period Sample A just took for Homeroom (same teacher) is not offered for Friday.
@@ -101,7 +101,8 @@ for (const [width, height] of [[360, 640], [844, 390], [1366, 768]]) {
   test(`fits a ${width}×${height} screen without sideways scrolling`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await signIn(page);
-    await page.goto(`/schedule/sections/${SECTION_B}`);
+    // Step 2 of the Schedule Plotter, the busiest page of the section.
+    await page.goto(`/plotter/sections/${SECTION_B}/subjects`);
     await expect(page.getByRole("heading", { level: 1, name: "Grade 7 – Sample B" })).toBeVisible();
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
