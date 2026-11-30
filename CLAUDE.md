@@ -176,8 +176,10 @@ npm run test:e2e                  # Playwright; only against a throwaway databas
   (e.g. going back to 2 semesters) **without code changes**.
 - A **school year** has `term_count` (1–4) and `term_label` ("Term", "Semester",
   "Quarter"). Never hard-code "3" or the word "Term" in code or UI. Read them from the DB.
-- Every term has a name, a start date and an **end date**, and lasts **68 to 70 school days** (Monday to
-  Friday; team decision, Nov 25, 2026). A school year is one year at most and must hold its terms. Only one term is active.
+- Every term has a name, a start date and an **end date**. The terms have **180 to 220 class days in all** (RA 7797;
+  counted Monday to Friday inside the terms, so a break like Christmas is not counted; team decision, Dec 1, 2026,
+  replacing 68 to 70 per term). New terms split the school year evenly from its first day to its last. A school year
+  is one year at most. Only one term is active.
 - **Subjects are per school year** (`subjects.school_year_id`), so curriculum changes
   never alter past records. Tracks, rooms, buildings and teachers are reused across years.
 - **"Start New School Year" wizard** (Admin, one button on the Terms page):
