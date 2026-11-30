@@ -45,7 +45,7 @@ export async function render(container, { query, navigate }) {
     h(
       "div",
       { class: "space-y-5 p-4 sm:p-6" },
-      pageHeader({ icon: "folder", title: "Reports", description: `Official forms for ${term.name}, SY ${term.school_year.name}. Download as PDF (the official form) or CSV (the data).`, crumbs: [{ label: "Home", to: "/dashboard" }, { label: "Reports" }] }),
+      pageHeader({ icon: "folder", title: "Reports", description: `Official forms for ${term.name}, S.Y. ${term.school_year.name}. Download as PDF (the official form) or CSV (the data).`, crumbs: [{ label: "Home", to: "/dashboard" }, { label: "Reports" }] }),
       h(
         "details",
         { class: "card" },
@@ -260,7 +260,7 @@ export async function render(container, { query, navigate }) {
     replace(
       preview,
       data.tables.length === 0
-        ? h("p", { class: "text-sm text-muted-foreground" }, "This grade has no sections with a bell schedule yet.")
+        ? h("p", { class: "text-sm text-muted-foreground" }, "This grade has no sections with a schedule yet.")
         : widePreview(h("div", { class: "space-y-4" }, draftBadge(data.isDraft), data.tables.map((/** @type {any} */ table) =>
             h("section", { "aria-label": table.name, class: "space-y-1" },
               h("h2", { class: "text-sm font-semibold text-accent" }, table.name),

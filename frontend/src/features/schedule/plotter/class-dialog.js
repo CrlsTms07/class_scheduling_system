@@ -13,7 +13,6 @@
  * Its parts live next to it: add-subject.js, activity-fields.js, period-choices.js,
  * conflict-box.js and toggles.js.
  */
-import { teacherHint } from "@/api/teacher-loading.js";
 import { h, replace } from "@/lib/dom.js";
 import { openDialog, confirmAction, setBusy } from "@/components/dialog.js";
 import { searchableSelect } from "@/components/searchable-select.js";
@@ -21,8 +20,8 @@ import { timePicker } from "@/components/time-picker.js";
 import { toast } from "@/components/toast.js";
 import { icon } from "@/components/icons.js";
 import { errorMessage } from "@/api/client.js";
-import { assignSlot, changeTeacher, clearSlot, conflictDetailsOf, getFreePeriods, getPlotter, getTeacherChoices, quickAddTeacher, resolvePeriod } from "@/api/schedule.js";
-import { DAY_NAMES, classMinutes, defaultDays, entryAt, fittingPeriods, hasSubject, isActivity, isLocked, minutesLeft, nextSubject, progressText, slotTimeLabel } from "@/lib/schedule.js";
+import { assignSlot, changeTeacher, clearSlot, conflictDetailsOf, getFreePeriods, getPlotter, resolvePeriod } from "@/api/schedule.js";
+import { DAY_NAMES, classMinutes, classPart, defaultDays, homeroomDefault, entryAt, fittingPeriods, hasSubject, isActivity, isLocked, minutesLeft, nextSubject, progressText, slotTimeLabel } from "@/lib/schedule.js";
 import { shiftHoursProblem } from "@/lib/shifts.js";
 import { minutesBetween } from "@/lib/time.js";
 import { activityFields } from "./activity-fields.js";
@@ -57,8 +56,11 @@ export function openClassDialog({ plotter, termId, target }) {
   const isEditing = hasSubject(current);
   const isCurrentLocked = current ? isLocked(current) : false;
 
-  /** @type {{ kind: "subject" | "activity", loadingId: number | null, teacherId: number | null, roomId: number | null, slotId: number | null, days: number[], typing: boolean, free: import("@/lib/schedule.js").FreePeriod[] | null }} */
+  /** @type {{ homeroomHour: "first" | "last", kind: "subject" | "activity", loadingId: number | null, teacherId: number | null, roomId: number | null, slotId: number | null, days: number[], typing: boolean, free: import("@/lib/schedule.js").FreePeriod[] | null }} */
   const state = {
+    // Homeroom Guidance in a longer period: its first or last minutes (Nov 25, 2026). Senior High uses
+    // the second hour like the class program; Junior High the first. A class already placed keeps its own.
+    homeroomHour: (current && tappedSlot && current.start_time.slice(0, 5) > tappedSlot.start_time.slice(0, 5) ? "last" : plotter.section.level === "SHS" ? "last" : "first"),
     kind: isActivity(current) ? "activity" : "subject",
     // An empty period starts with the subject marked Next (Nov 21, 2026), one choice less.
     loadingId: target.loadingId ?? current?.section_subject_id ?? (current ? null : (nextSubject(plotter.loading)?.id ?? null)),
@@ -72,6 +74,25 @@ export function openClassDialog({ plotter, termId, target }) {
   };
 
   const loading = () => plotter.loading.find(({ id }) => id === state.loadingId);
+
+  /**
+   * Homeroom Guidance starts at the usual HGP time of Class Hours (Senior High, Nov 26, 2026): its
+   * period, day and part. A tapped period is kept (each section may use another time); only its
+   * part follows the usual time when it is the same period.
+   */
+  const startAtHomeroomTime = () => {
+    if (isEditing) return;
+    const usual = homeroomDefault(plotter.patterns, loading());
+    if (!usual) return;
+    if (!tappedSlot) {
+      state.slotId = usual.slot.id;
+      state.days = [usual.day];
+      state.homeroomHour = usual.hour;
+    } else if (tappedSlot.id === usual.slot.id) {
+      state.homeroomHour = usual.hour;
+    }
+  };
+  startAtHomeroomTime();
   const chosenTeacherId = () => state.teacherId ?? loading()?.teacher_id ?? null;
   /** A chosen period of an asynchronous session (Senior High) takes no room (Nov 21, 2026). */
   const isAsyncChosen = () => !state.typing && state.slotId !== null && plotter.patterns.some(({ slots }) => slots.some((slot) => slot.id === state.slotId && slot.is_async));
@@ -173,7 +194,7 @@ export function openClassDialog({ plotter, termId, target }) {
       activity = tappedSlot
         ? activityFields({ plotter, termId, slot: tappedSlot, day: target.day, activityId: current?.activity_id ?? null, area: fieldsArea, showError })
         : null;
-      if (!tappedSlot) replace(fieldsArea, h("p", { class: "rounded-lg bg-surface-muted p-3 text-sm" }, "Activities go on a period of the bell schedule. Tap a period to add one."));
+      if (!tappedSlot) replace(fieldsArea, h("p", { class: "rounded-lg bg-surface-muted p-3 text-sm" }, "Activities go on a period of the schedule. Tap a period to add one."));
       return;
     }
     if (plotter.loading.length === 0) {
@@ -189,15 +210,17 @@ export function openClassDialog({ plotter, termId, target }) {
         placeholder: "Choose the subject",
         value: state.loadingId,
         disabled: isCurrentLocked,
-        options: plotter.loading.map((item) => ({ value: item.id, label: item.subject, hint: `${item.teacher} · ${progressText(item)}` })),
+        options: plotter.loading.map((item) => ({ value: item.id, label: item.subject, hint: `${item.teacher ?? "No teacher yet"} · ${progressText(item)}` })),
         onChange: (value) => {
           state.loadingId = Number(value);
           state.teacherId = null;
+          startAtHomeroomTime();
           drawFields();
         },
       }),
-      isCurrentLocked ? null : h("button", { type: "button", class: "btn btn-quiet -mt-2 justify-start px-0 text-brand", onclick: addSubject }, icon("plus"), "Add a subject to this section"),
-      teacherSelect(subject),
+      isCurrentLocked ? null : h("button", { type: "button", class: "btn btn-quiet -mt-2 justify-start px-0 text-brand", onclick: addSubject }, icon("plus"), "Add subjects to this section"),
+      // The teacher is chosen in step 3 of the Schedule Plotter (Nov 29, 2026), not here.
+      subject ? h("p", { class: "field-help -mt-2" }, subject.teacher ? `Teacher: ${subject.teacher} (changed in step 3).` : "Its teacher is chosen in step 3 (Assign Teacher).") : null,
       searchableSelect({
         label: "Room",
         placeholder: "Choose the room",
@@ -217,8 +240,8 @@ export function openClassDialog({ plotter, termId, target }) {
   };
 
   /**
-   * The subjects here come from Teacher Loading (a subject with its teacher, for this section and
-   * term), not from the Subjects page: say so plainly, with a way there, instead of an empty list.
+   * The subjects here are the ones given to this section for the term (step 2 of the Schedule
+   * Plotter; their teachers come in step 3): with none yet, say so and offer to add them.
    */
   const drawNoSubjects = () => {
     replace(
@@ -226,70 +249,16 @@ export function openClassDialog({ plotter, termId, target }) {
       h(
         "div",
         { role: "status", class: "space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-50" },
-        h("p", { class: "font-semibold" }, `No subject is ready for ${plotter.section.label} yet.`),
-        h("p", null, "A subject shows here once it is given to this section with its teacher (Teacher Loading). Subjects made on the Subjects page are only the list of names to choose from."),
+        h("p", { class: "font-semibold" }, `${plotter.section.label} has no subjects yet.`),
+        h("p", null, "Add its subjects from the list of the Subjects page. Their teachers are chosen in step 3."),
         h("div", { class: "flex flex-wrap gap-2" },
-          isCurrentLocked ? null : h("button", { type: "button", class: "btn btn-primary", onclick: addSubject }, icon("plus"), "Add a subject here"),
-          h("a", { href: `/teacher-loading?section=${sectionId}`, class: "btn btn-outline" }, icon("clipboard"), "Open Teacher Loading"),
+          isCurrentLocked ? null : h("button", { type: "button", class: "btn btn-primary", onclick: addSubject }, icon("plus"), "Add subjects"),
         ),
         h("p", { class: "text-small" }, "Or choose Activity above for a class with no subject, like Flag Ceremony."),
       ),
     );
     periodsArea.replaceChildren();
     daysArea.replaceChildren();
-  };
-
-  /**
-   * The teacher: the subject's teacher from the loading, another teacher, or a new one typed here.
-   * @param {Loading | undefined} subject
-   */
-  const teacherSelect = (subject) => {
-    /** @type {{ value: number, label: string, hint?: string }[]} */
-    let options = subject ? [{ value: subject.teacher_id, label: subject.teacher }] : [];
-    const select = searchableSelect({
-      label: "Teacher",
-      placeholder: subject ? subject.teacher : "Choose the subject first",
-      value: chosenTeacherId(),
-      disabled: !subject || isCurrentLocked,
-      options,
-      help: subject ? "From the teacher loading. A new teacher here teaches all of this subject's classes in the section." : undefined,
-      onChange: (value) => {
-        state.teacherId = Number(value);
-        refreshFree();
-      },
-      create: {
-        label: (typed) => `Add new teacher "${typed}"`,
-        run: async (typed) => {
-          const parts = typed.trim().split(/\s+/);
-          if (parts.length < 2) {
-            toast.error("Type the first and last name of the new teacher.");
-            return;
-          }
-          try {
-            const teacher = await quickAddTeacher({ first_name: parts.slice(0, -1).join(" "), last_name: parts[parts.length - 1] });
-            toast.success(`${teacher.name} was added. Complete their record later on the Teachers page.`);
-            state.teacherId = teacher.id;
-            select.setOptions([...options, { value: teacher.id, label: teacher.name }]);
-            select.setValue(teacher.id);
-            refreshFree();
-          } catch (error) {
-            toast.error(error);
-          }
-        },
-      },
-    });
-
-    // Every teacher who may take it, loaded after the dialog opens.
-    if (subject) {
-      getTeacherChoices(termId, sectionId)
-        .then((teachers) => {
-          options = teachers.map((/** @type {any} */ teacher) => ({ value: teacher.id, label: teacher.name, hint: teacherHint(teacher) }));
-          if (!options.some(({ value }) => value === subject.teacher_id)) options.unshift({ value: subject.teacher_id, label: subject.teacher });
-          select.setOptions(options);
-        })
-        .catch(() => {});
-    }
-    return select;
   };
 
   /* ---------- Where: the periods that fit (UI requirement 6), or a typed time ---------- */
@@ -328,7 +297,7 @@ export function openClassDialog({ plotter, termId, target }) {
     const subject = loading();
     if (!subject || !state.free) return [];
     const editing = isEditing && tappedSlot && current
-      ? { slotId: tappedSlot.id, days: plotter.entries.filter((entry) => entry.start_time === tappedSlot.start_time && entry.section_subject_id === current.section_subject_id).map(({ day }) => day), sameSubject: current.section_subject_id === state.loadingId }
+      ? { slotId: tappedSlot.id, days: plotter.entries.filter((entry) => entry.start_time >= tappedSlot.start_time && entry.start_time < tappedSlot.end_time && entry.section_subject_id === current.section_subject_id).map(({ day }) => day), sameSubject: current.section_subject_id === state.loadingId }
       : undefined;
     return fittingPeriods({ patterns: plotter.patterns, loading: subject, free: state.free, editing });
   };
@@ -356,7 +325,7 @@ export function openClassDialog({ plotter, termId, target }) {
       h("p", { class: "field-label" }, "Time"),
       h("div", { class: "flex flex-wrap gap-4" }, startPicker, endPicker),
       typedError,
-      h("p", { class: "field-help" }, "A new time becomes a period of the bell schedule, so the conflict rules and the Class Program still work. It must not overlap a period or a break."),
+      h("p", { class: "field-help" }, "A new time becomes a period of the schedule, so the conflict rules and the Class Program still work. It must not overlap a period or a break."),
       plotter.patterns.length > 0 ? h("button", { type: "button", class: "btn btn-quiet px-0 text-brand", onclick: () => typeTime(false) }, icon("arrow-left"), "Choose a period instead") : null,
     );
     drawDays(null);
@@ -464,8 +433,47 @@ export function openClassDialog({ plotter, termId, target }) {
         [
           chosen && chosen.busy.length > 0 ? h("ul", { class: "space-y-1" }, chosen.busy.map(({ day, reason }) => h("li", { class: "text-small text-muted-foreground" }, `${DAY_NAMES[day]}: ${reason}`))) : null,
           subject && total > left && !isEditing ? h("p", { class: "field-help text-warning" }, `This adds ${total} mins, ${total - left} more than ${subject.subject} still needs. It will be saved and flagged.`) : null,
+          chosen && subject && classMinutes(subject, chosen.slot) < chosen.slot.minutes ? homeroomHourChoice(subject, chosen) : null,
+          isEditing ? null : usualHomeroomNote(subject),
         ],
       ),
+    );
+  };
+
+  /**
+   * Which part of a longer period Homeroom Guidance takes: "First hour (6:00 – 7:00 AM)" or "Second
+   * hour (7:00 – 8:00 AM)" (Nov 25, 2026).
+   * @param {import("@/lib/schedule.js").Loading} subject
+   * @param {Fit} chosen
+   */
+  const homeroomHourChoice = (subject, chosen) => {
+    const minutes = classMinutes(subject, chosen.slot);
+    const option = (/** @type {"first" | "last"} */ hour, /** @type {string} */ name) => {
+      const part = classPart(subject, chosen.slot, hour);
+      const isOn = state.homeroomHour === hour;
+      return h("button", { type: "button", "aria-pressed": String(isOn), disabled: isCurrentLocked, class: `btn border ${isOn ? "border-brand bg-brand text-white" : "bg-surface"}`, onclick: () => { state.homeroomHour = hour; drawDays(chosen); } }, `${name} (${slotTimeLabel({ ...chosen.slot, start_time: part.start, end_time: part.end })})`);
+    };
+    return h(
+      "fieldset",
+      { class: "space-y-1" },
+      h("legend", { class: "field-label" }, `${subject.subject} takes ${minutes} of the ${chosen.slot.minutes} minutes`),
+      h("div", { class: "grid gap-2 sm:grid-cols-2" }, option("first", "First part"), option("last", "Last part")),
+    );
+  };
+
+  /**
+   * "Usual HGP time: Monday · 7:00 – 8:00 AM", with "Use it" when another time is chosen.
+   * @param {import("@/lib/schedule.js").Loading | undefined} subject
+   */
+  const usualHomeroomNote = (subject) => {
+    const usual = homeroomDefault(plotter.patterns, subject);
+    if (!usual) return null;
+    const isUsed = state.slotId === usual.slot.id && state.days.length === 1 && state.days[0] === usual.day && state.homeroomHour === usual.hour;
+    return h(
+      "div",
+      { class: "flex flex-wrap items-center justify-between gap-2 rounded-lg bg-surface-muted p-3 text-sm" },
+      h("p", null, h("span", { class: "font-semibold" }, "Usual HGP time: "), `${DAY_NAMES[usual.day]} · ${slotTimeLabel({ ...usual.slot, start_time: usual.start, end_time: usual.end })} (set in the class hours above).`, isUsed ? null : " This section may use another time."),
+      isUsed ? null : h("button", { type: "button", class: "btn btn-outline", disabled: isCurrentLocked, onclick: () => { state.slotId = usual.slot.id; state.days = [usual.day]; state.homeroomHour = usual.hour; drawPeriods(); } }, "Use it"),
     );
   };
 
@@ -522,7 +530,7 @@ export function openClassDialog({ plotter, termId, target }) {
       await changeTeacher(termId, sectionId, { subjectId: subject.subject_id, teacherId });
     }
     for (const [slotId, days] of placements) {
-      await assignSlot(termId, sectionId, { slotId, section_subject_id: subject.id, room_id: isAsyncChosen() ? null : state.roomId, days });
+      await assignSlot(termId, sectionId, { slotId, section_subject_id: subject.id, room_id: isAsyncChosen() ? null : state.roomId, days, homeroom_hour: state.homeroomHour });
     }
     // Moved to another period: take the class off its old one.
     if (isEditing && tappedSlot && !placements.has(tappedSlot.id)) {

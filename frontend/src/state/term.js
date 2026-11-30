@@ -65,9 +65,9 @@ export function termWord(term) {
 }
 
 /**
- * "SY 2026-2027 · Second Term (active)".
+ * "S.Y. 2026-2027 · Second Term (active)".
  * @param {Term} term
  */
 export function termLabel(term) {
-  return `SY ${term.school_year.name} · ${term.name}${term.is_active ? " (active)" : ""}`;
+  return `S.Y. ${term.school_year.name} · ${term.name}${term.is_active ? " (active)" : ""}`;
 }

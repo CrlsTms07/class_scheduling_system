@@ -64,8 +64,21 @@ export function append(parent, children) {
  * @param {...Child} children
  */
 export function replace(parent, ...children) {
+  // A field being typed in (like a search box drawn again with its results) keeps its focus and
+  // caret, so typing never stops after each key (Nov 30, 2026).
+  const active = document.activeElement;
+  const field = (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) && parent.contains(active) ? active : null;
+  const caret = field ? [field.selectionStart, field.selectionEnd] : null;
   parent.replaceChildren();
   append(parent, children);
+  if (field && field.isConnected && document.activeElement !== field) {
+    field.focus({ preventScroll: true });
+    try {
+      if (caret && caret[0] !== null) field.setSelectionRange(caret[0], caret[1]);
+    } catch {
+      // Some input types (number, email) have no caret to set.
+    }
+  }
 }
 
 /**

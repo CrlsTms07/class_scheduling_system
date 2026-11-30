@@ -1,6 +1,6 @@
 // @ts-check
 import { describe, expect, it } from "vitest";
-import { classEnd, classMinutes, dayTotals, defaultDays, entryAt, fittingPeriods, hasSubject, isComplete, minutesText, nextSubject, planMove, progressPercent, progressText, subjectColor } from "./schedule.js";
+import { classEnd, classMinutes, classPart, dayTotals, defaultDays, entryAt, fittingPeriods, hasSubject, homeroomDefault, homeroomMarker, isComplete, minutesText, nextSubject, planMove, progressPercent, progressText, subjectColor } from "./schedule.js";
 
 /** @typedef {import("./schedule.js").Loading} Loading */
 
@@ -59,7 +59,7 @@ describe("which periods a class may go to (UI requirement 6)", () => {
 describe("default days of a new class", () => {
   const plotter = (/** @type {"JHS" | "SHS"} */ level, /** @type {any[]} */ entries = []) => /** @type {any} */ ({ section: { level }, entries });
 
-  it("takes every free day of the bell schedule in Junior High", () => {
+  it("takes every free day of the schedule in Junior High", () => {
     expect(defaultDays(plotter("JHS"), PATTERN, P1, 2, [1, 2, 3, 4])).toEqual([1, 2, 3, 4]);
   });
 
@@ -75,7 +75,7 @@ describe("default days of a new class", () => {
 describe("moving a class", () => {
   const entries = [entry(1, "07:00"), entry(2, "07:00"), entry(3, "07:00")];
 
-  it("moves the whole subject across the bell schedule in Junior High", () => {
+  it("moves the whole subject across the schedule in Junior High", () => {
     expect(planMove({ loadingId: 50, slot: P4, day: 1, from: { slot: P1, day: 1 } }, [PATTERN], entries, "JHS")).toEqual({ from_days: [1, 2, 3], days: [1, 2, 3] });
   });
 
@@ -180,6 +180,9 @@ describe("Homeroom in a longer period (Nov 22, 2026)", () => {
     expect(classEnd(homeroom(0), block)).toBe("07:00");
     expect(classMinutes(loading(0, null), block)).toBe(120);
     expect(classEnd(loading(0, null), block)).toBe("08:00");
+    // Its first or its last minutes (Nov 25, 2026: the second hour, like the class program).
+    expect(classPart(homeroom(0), block, "first")).toEqual({ start: "06:00", end: "07:00" });
+    expect(classPart(homeroom(0), block, "last")).toEqual({ start: "07:00", end: "08:00" });
   });
 
   it("is offered the block while none of it is placed, and not once it is", () => {
@@ -187,5 +190,25 @@ describe("Homeroom in a longer period (Nov 22, 2026)", () => {
     const patterns = [{ id: 1, name: "Monday – Friday", days: [1, 2, 3, 4, 5], slots: [block] }];
     expect(fittingPeriods({ patterns, loading: homeroom(0), free }).map(({ slot }) => slot.id)).toEqual([9]);
     expect(fittingPeriods({ patterns, loading: homeroom(60), free })).toEqual([]);
+  });
+
+  it("starts at the usual HGP time of Class Hours, for Homeroom only (Nov 26, 2026)", () => {
+    const patterns = [{ id: 1, name: "Monday – Friday", days: [1, 2, 3, 4, 5], slots: [block], homeroom: { day: 1, start_time: "07:00", end_time: "08:00" } }];
+    expect(homeroomDefault(patterns, homeroom(0))).toMatchObject({ slot: block, day: 1, hour: "last", start: "07:00", end: "08:00" });
+    expect(homeroomDefault(patterns, loading(0, null))).toBeNull();
+    expect(homeroomDefault([{ ...patterns[0], homeroom: null }], homeroom(0))).toBeNull();
+    // No longer inside a face-to-face period (the blocks were made again): no default.
+    expect(homeroomDefault([{ ...patterns[0], homeroom: { day: 1, start_time: "08:00", end_time: "09:00" } }], homeroom(0))).toBeNull();
+  });
+
+  it("shows the usual HGP time in its empty period of Senior High until HGP is placed", () => {
+    const patterns = [{ id: 1, name: "Monday – Friday", days: [1, 2, 3, 4, 5], slots: [block], homeroom: { day: 1, start_time: "07:00", end_time: "08:00" } }];
+    const plotter = (/** @type {any} */ changes) => /** @type {any} */ ({ section: { level: "SHS" }, patterns, entries: [], loading: [homeroom(0)], ...changes });
+    expect(homeroomMarker(plotter({}), block, 1)).toMatchObject({ start: "07:00", end: "08:00", loading: { subject: "Homeroom Guidance" } });
+    // Another day, Junior High, HGP already placed, or no HGP in Teacher Loading yet (still shown, without a subject).
+    expect(homeroomMarker(plotter({}), block, 2)).toBeNull();
+    expect(homeroomMarker(plotter({ section: { level: "JHS" } }), block, 1)).toBeNull();
+    expect(homeroomMarker(plotter({ loading: [homeroom(60)] }), block, 1)).toBeNull();
+    expect(homeroomMarker(plotter({ loading: [] }), block, 1)).toMatchObject({ loading: null });
   });
 });

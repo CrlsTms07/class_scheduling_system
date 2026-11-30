@@ -14,7 +14,6 @@ import { load } from "@/state/cache.js";
 import { termState } from "@/state/term.js";
 import { DAY_NAMES, STATUS_COLORS, STATUS_LABELS, WEEK_DAYS } from "@/lib/schedule.js";
 import { timeRange } from "@/lib/time.js";
-import { openRoomSectionDialog } from "./list/start-dialogs.js";
 
 /**
  * The floor of a room, from its number as schools write it: 101 and B-204 are on the 1st and 2nd
@@ -62,8 +61,8 @@ export async function renderRoom(container, { params }) {
         pageHeader({
           icon: "building",
           title: room.label,
-          description: [room.room_name, room.in_charge ? `In charge: ${room.in_charge}` : null, room.capacity ? `${room.capacity} seats` : null, `${term.name}, SY ${term.school_year.name}`].filter(Boolean).join(" · "),
-          actions: [h("button", { type: "button", class: "btn btn-outline", onclick: () => openRoomSectionDialog({ term, roomId, roomLabel: room.label }) }, icon("plus"), "Add section"), downloadButtons({ basePath: `/terms/${term.id}/reports/rooms/${roomId}/schedule`, label: `Room Schedule of ${room.label}` })],
+          description: [room.room_name, room.in_charge ? `In charge: ${room.in_charge}` : null, room.capacity ? `${room.capacity} seats` : null, `${term.name}, S.Y. ${term.school_year.name}`].filter(Boolean).join(" · "),
+          actions: [downloadButtons({ basePath: `/terms/${term.id}/reports/rooms/${roomId}/schedule`, label: `Room Schedule of ${room.label}` })],
         }),
         data.sections.length ? h("p", { class: "text-sm" }, h("strong", null, "Sections in this room: "), data.sections.join(", ")) : null,
         h("div", { class: "grid gap-4 md:grid-cols-2 xl:grid-cols-3" }, WEEK_DAYS.map((day) => {
@@ -115,7 +114,7 @@ export async function renderBuilding(container, { params, query, navigate }) {
         "div",
         { class: "space-y-5 p-4 sm:p-6" },
         breadcrumbs([{ label: "Home", to: "/dashboard" }, { label: "Schedule", to: "/schedule" }, { label: building.name }]),
-        pageHeader({ icon: "building", title: building.name, description: `${building.rooms.length} ${building.rooms.length === 1 ? "room" : "rooms"}, ${used} in use. ${term.name}, SY ${term.school_year.name}.`, actions: downloadButtons({ basePath: `/terms/${term.id}/reports/room-usage?building=${building.id}`, label: `Room usage of ${building.name}` }) }),
+        pageHeader({ icon: "building", title: building.name, description: `${building.rooms.length} ${building.rooms.length === 1 ? "room" : "rooms"}, ${used} in use. ${term.name}, S.Y. ${term.school_year.name}.`, actions: downloadButtons({ basePath: `/terms/${term.id}/reports/room-usage?building=${building.id}`, label: `Room usage of ${building.name}` }) }),
         building.rooms.length
           ? h("div", { role: "tablist", "aria-label": "Show", class: "grid grid-cols-2 gap-1 rounded-xl bg-surface-muted p-1 sm:w-72" }, [["map", "Floor plan"], ["list", "List"]].map(([key, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(layout === key), class: `btn ${layout === key ? "bg-surface shadow-sm" : "text-muted-foreground"}`, onclick: () => navigate(`/schedule/buildings/${building.id}${key === "list" ? "?view=list" : ""}`) }, label)))
           : null,

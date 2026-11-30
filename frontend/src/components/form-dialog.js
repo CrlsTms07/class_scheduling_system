@@ -11,6 +11,7 @@ import { confirmAction, openDialog, setBusy } from "./dialog.js";
 import { icon } from "./icons.js";
 import { searchableSelect } from "./searchable-select.js";
 import { timePicker } from "./time-picker.js";
+import { dateInput } from "./date-input.js";
 import { toast } from "./toast.js";
 
 /**
@@ -213,6 +214,11 @@ export function buildField(spec, onEdit = () => {}) {
     });
     read = () => picker.getValue();
     element = h("div", null, picker, help, error);
+  } else if (spec.type === "date") {
+    // Typed or picked as mm/dd/yyyy on every browser (Nov 26, 2026); the value stays yyyy-mm-dd.
+    const box = dateInput({ id, value: spec.value ?? "", label: spec.label, disabled: spec.disabled, describedBy: `${id}-error`, onChange: () => onEdit() });
+    read = () => (box.isIncomplete() ? null : box.getValue());
+    element = h("div", { class: "space-y-1" }, label(id), box, help ?? h("p", { class: "field-help" }, "mm/dd/yyyy"), error);
   } else if (spec.type === "textarea") {
     const area = /** @type {HTMLTextAreaElement} */ (
       h("textarea", {
@@ -280,6 +286,7 @@ export function openFormDialog({
   extra,
   onClose,
 }) {
+  const isTwo = fields.length > 5;
   /** Fields the user has changed: they are checked at once, the others only when Save is pressed. */
   const touched = new Set();
   /** @type {{ spec: FieldSpec, element: HTMLElement, read: () => any, setError: (message: string | null) => void, setOptions: (options: any[]) => void }[]} */
@@ -417,7 +424,7 @@ export function openFormDialog({
   const { close } = openDialog({
     title,
     description,
-    size: fields.length > 5 ? "lg" : "md",
+    size: isTwo ? "lg" : "md",
     onClose,
     body: h(
       "div",
@@ -425,7 +432,7 @@ export function openFormDialog({
       formError,
       h(
         "div",
-        { class: `grid gap-4 ${fields.length > 5 ? "sm:grid-cols-2" : ""}` },
+        { class: `grid gap-4 ${isTwo ? "sm:grid-cols-2" : ""}` },
         built.map(({ element }) => element),
       ),
       extra ?? null,

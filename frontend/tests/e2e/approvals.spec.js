@@ -26,8 +26,9 @@ test("submit, then approve, then reopen with a reason", async ({ page }) => {
 
   // The Chairperson places one class and submits the schedule.
   await signIn(page, "glc@deped.gov.ph");
-  await page.goto(`/schedule/sections/${SECTION_B}`);
-  await page.getByRole("button", { name: /^Add class on Friday at 3:50 PM/ }).first().click();
+  // Placed in step 2 of the Schedule Plotter, submitted from the Schedule (Nov 29, 2026).
+  await page.goto(`/plotter/sections/${SECTION_B}/subjects`);
+  await page.getByRole("button", { name: /^Add class on Friday at 11:30 AM/ }).first().click();
   const classDialog = page.getByRole("dialog");
   await classDialog.getByLabel("Subject", { exact: true }).click();
   await page.getByLabel("Search subject").fill("Values Education");
@@ -35,6 +36,7 @@ test("submit, then approve, then reopen with a reason", async ({ page }) => {
   await classDialog.getByRole("button", { name: "Add class" }).click();
   await expect(page.getByText("Values Education was added.")).toBeVisible();
 
+  await page.goto(`/schedule/sections/${SECTION_B}`);
   await page.getByRole("button", { name: "Submit for approval" }).click();
   const submit = page.getByRole("dialog");
   for (const box of await submit.getByRole("checkbox").all()) await box.check();

@@ -17,7 +17,7 @@ const WEEK = {
 };
 
 describe("Guest view", () => {
-  it("shows one table per bell schedule, like the official form", () => {
+  it("shows one table per schedule, like the official form", () => {
     const blocks = guestBlocks(WEEK);
     expect(blocks.map(({ name }) => name)).toEqual(["Monday – Thursday", "Friday"]);
     expect(blocks[0].week.days.map(({ name }) => name)).toEqual(["Monday", "Tuesday", "Wednesday", "Thursday"]);

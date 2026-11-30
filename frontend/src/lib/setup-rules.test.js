@@ -1,7 +1,8 @@
 // @ts-check
 import { afterEach, describe, expect, it } from "vitest";
-import { presetRows, slotOverlap } from "@/features/setup/time-slots.js";
-import { buildTerms, dayMonthYear, termName } from "@/features/admin/school-years.js";
+import { dayPatternName, presetRows, rowsBetween, seniorHighRows, slotOverlap } from "@/features/schedule/plotter/class-hours.js";
+import { buildTerms, monthDayYear, termName } from "@/features/admin/school-years.js";
+import { schoolDays } from "@/lib/calendar-rules.js";
 import { floorLabel, floorOf, roomsByFloor } from "@/features/schedule/places.js";
 import { depEdEmailError, passwordError, readableNameError } from "./forms.js";
 import { roleWithScope } from "./navigation.js";
@@ -12,13 +13,48 @@ afterEach(() => {
   session.user = null;
 });
 
-describe("bell schedule presets", () => {
+describe("schedules made from days and two times (Nov 25, 2026)", () => {
+  it("names a schedule from its days", () => {
+    expect(dayPatternName([4, 1, 2, 3])).toBe("Monday – Thursday");
+    expect(dayPatternName([5])).toBe("Friday");
+    expect(dayPatternName([1, 3, 5])).toBe("Monday, Wednesday, Friday");
+  });
+
+  it("fits as many periods as the first and last times allow", () => {
+    const rows = rowsBetween({ start: "06:00", end: "12:30", periodMinutes: 45, recess: { after: 3, minutes: 20 }, lunch: { after: 0, minutes: 0 } });
+    expect(rows?.filter((row) => !row.is_break)).toHaveLength(8);
+    expect(rows?.[rows.length - 1].end_time).toBe("12:20");
+    expect(rowsBetween({ start: "06:00", end: "06:30", periodMinutes: 45, recess: { after: 0, minutes: 0 }, lunch: { after: 0, minutes: 0 } })).toBeNull();
+  });
+
+  it("makes the Senior High blocks with the asynchronous session at the end", () => {
+    const rows = rowsBetween({ start: "06:00", end: "14:50", periodMinutes: 120, recess: { after: 2, minutes: 20 }, lunch: { after: 3, minutes: 60 }, asyncMinutes: 90 });
+    expect(rows?.map((row) => `${row.start_time}-${row.end_time}`)).toEqual(["06:00-08:00", "08:00-10:00", "10:00-10:20", "10:20-12:20", "12:20-13:20", "13:20-14:50"]);
+    expect(rows?.[5].is_async).toBe(true);
+  });
+});
+
+describe("the Senior High day, like the class program (Nov 25, 2026)", () => {
+  it("makes the face-to-face blocks, the BREAKs and the asynchronous session", () => {
+    const rows = seniorHighRows({ start: "06:00", end: "12:20", blockMinutes: 120, breakAfter: 2, breakMinutes: 20, lunchMinutes: 60, asyncMinutes: 90 });
+    expect(rows?.map((row) => `${row.start_time}-${row.end_time} ${row.is_break ? row.label : row.is_async ? "ASYNC" : "F2F"}`)).toEqual([
+      "06:00-08:00 F2F", "08:00-10:00 F2F", "10:00-10:20 BREAK", "10:20-12:20 F2F", "12:20-13:20 BREAK", "13:20-14:50 ASYNC",
+    ]);
+  });
+
+  it("fits fewer blocks for an earlier end, and refuses a BREAK after the last block", () => {
+    expect(seniorHighRows({ start: "06:00", end: "11:00", blockMinutes: 120, breakAfter: 2, breakMinutes: 20, lunchMinutes: 60, asyncMinutes: 90 })).toBeNull();
+    expect(seniorHighRows({ start: "06:00", end: "11:00", blockMinutes: 120, breakAfter: 1, breakMinutes: 20, lunchMinutes: 60, asyncMinutes: 90 })?.filter((row) => !row.is_break && !row.is_async)).toHaveLength(2);
+  });
+});
+
+describe("schedule presets", () => {
   it("makes periods one after another, with a recess and a lunch", () => {
     const rows = presetRows({ rows: 10, start: "07:00", periodMinutes: 45, recess: { after: 3, minutes: 20 }, lunch: { after: 6, minutes: 60 } });
     expect(rows).toHaveLength(10);
     expect(rows?.[0]).toEqual({ is_break: false, label: "", start_time: "07:00", end_time: "07:45" });
-    expect(rows?.[3]).toEqual({ is_break: true, label: "Recess", start_time: "09:15", end_time: "09:35" });
-    expect(rows?.filter(({ is_break: isBreak }) => isBreak).map(({ label }) => label)).toEqual(["Recess", "Lunch"]);
+    expect(rows?.[3]).toEqual({ is_break: true, label: "BREAK", start_time: "09:15", end_time: "09:35" });
+    expect(rows?.filter(({ is_break: isBreak }) => isBreak).map(({ label }) => label)).toEqual(["BREAK", "Lunch"]);
   });
 
   it("refuses a break after a period that does not exist, or a day past midnight", () => {
@@ -33,17 +69,17 @@ describe("school year terms (never hard-coded to 3 or to the word Term)", () => 
     expect(termName(3, "Quarter")).toBe("Fourth Quarter");
   });
 
-  it("splits the dates evenly, without gaps", () => {
-    const terms = buildTerms(2, "Semester", "2027-06-01", "2028-03-31");
-    expect(terms.map(({ name }) => name)).toEqual(["First Semester", "Second Semester"]);
-    expect(terms[0].start_date).toBe("2027-06-01");
-    expect(terms[1].end_date).toBe("2028-03-31");
-    expect(new Date(terms[1].start_date).getTime() - new Date(terms[0].end_date).getTime()).toBe(86_400_000);
+  it("makes terms of 68 to 70 school days, one after another (Nov 25, 2026)", () => {
+    const terms = buildTerms(3, "Term", "2027-06-07", "2028-03-31");
+    expect(terms.map(({ name }) => name)).toEqual(["First Term", "Second Term", "Third Term"]);
+    expect(terms[0]).toEqual({ name: "First Term", start_date: "2027-06-07", end_date: "2027-09-10" });
+    expect(terms[1].start_date).toBe("2027-09-13");
+    expect(terms.map((term) => schoolDays(term.start_date, term.end_date))).toEqual([70, 70, 70]);
   });
 
   it("shows dates as day/month/year", () => {
-    expect(dayMonthYear("2027-06-08")).toBe("08/06/2027 · Tuesday");
-    expect(dayMonthYear("")).toBe("");
+    expect(monthDayYear("2027-06-08")).toBe("06/08/2027 · Tuesday");
+    expect(monthDayYear("")).toBe("");
   });
 });
 
@@ -144,7 +180,7 @@ describe("time slots are checked while choosing (no waiting for Save)", () => {
 
 describe("class hours: time that is neither a period nor a break", () => {
   it("is found between rows, so it is not missed", async () => {
-    const { gapsBetween } = await import("@/features/setup/time-slots.js");
+    const { gapsBetween } = await import("@/features/schedule/plotter/class-hours.js");
     expect(gapsBetween([
       { start_time: "06:30", end_time: "07:15", is_break: false },
       { start_time: "07:45", end_time: "08:30", is_break: false },

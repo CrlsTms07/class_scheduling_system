@@ -52,23 +52,18 @@ export function statusNotices(plotter, { removed, reviseButton }) {
 }
 
 /**
- * What to do first when the section has no subjects or no class times yet, or null.
+ * What to do first in step 2 when the section has no subjects yet, or null. Subjects are given to
+ * the section here, without teachers (they are chosen in step 3; Nov 29, 2026).
  * @param {Plotter} plotter
- * @param {{ onAddByTime: () => void }} actions
+ * @param {{ onAddSubjects: () => void }} actions
  */
-export function setupNotice(plotter, { onAddByTime }) {
-  if (plotter.loading.length === 0) {
-    return notice("info", h("span", null, "This section has no subjects with teachers yet. ", h("a", { href: `/teacher-loading?section=${plotter.section.id}`, class: "inline-flex min-h-11 items-center font-medium text-brand underline" }, "Open Teacher Loading"), " to add them first."));
-  }
-  if (plotter.patterns.length > 0) return null;
+export function setupNotice(plotter, { onAddSubjects }) {
+  if (plotter.loading.length > 0 || plotter.patterns.length === 0) return null;
   return h(
     "div",
-    { class: "card space-y-2 p-4" },
-    h("p", { class: "text-sm" }, "This section has no class times yet. Add its first class by choosing the start and end time; the class hours are made from it."),
-    h("div", { class: "flex flex-wrap gap-2" },
-      plotter.can_edit ? h("button", { type: "button", class: "btn btn-primary", onclick: onAddByTime }, icon("plus"), "Add a class by time") : null,
-      h("a", { href: "/time-slots", class: "btn btn-outline" }, icon("clock"), "Class Hours (optional)"),
-    ),
+    { class: "card flex flex-wrap items-center justify-between gap-3 p-4" },
+    h("p", { class: "text-sm" }, "This section has no subjects yet. Add its subjects, then place them on the periods."),
+    plotter.can_edit ? h("button", { type: "button", class: "btn btn-primary", onclick: onAddSubjects }, icon("plus"), "Add subjects") : null,
   );
 }
 
@@ -81,7 +76,7 @@ export function setupNotice(plotter, { onAddByTime }) {
 export function subjectList(plotter, { placingId, next, isColored, onChoose }) {
   const { loading, flags, can_edit: canEdit } = plotter;
   if (loading.length === 0) return null;
-  const help = next ? "Start with the subject marked Next: tap it, then tap a lit period. When it is complete, the next one is chosen for you." : "Every subject is complete. Check the flags, then submit for approval.";
+  const help = next ? "Start with the subject marked Next: tap it, then tap a lit period. When it is complete, the next one is chosen for you." : "Every subject is complete. Save, then choose the teachers in step 3.";
 
   return h(
     "details",
@@ -119,7 +114,7 @@ export function subjectList(plotter, { placingId, next, isColored, onChoose }) {
               h("span", { class: "flex items-center gap-1 font-medium" }, isComplete(item) ? icon("check", "size-4 shrink-0") : null, item.subject),
               h("span", { class: "flex shrink-0 gap-1" }, isNext ? h("span", { class: "badge bg-brand text-white" }, "Next") : null, item.is_priority ? h("span", { class: "badge bg-surface text-foreground" }, "Priority") : null),
             ),
-            h("span", { class: "block text-small opacity-90" }, item.teacher),
+            h("span", { class: "block text-small opacity-90" }, item.teacher ?? "Teacher: chosen in step 3"),
             h("span", { class: "block text-small opacity-90" }, progressText(item)),
             h("span", { class: "mt-1 block h-1.5 overflow-hidden rounded-full bg-black/10" }, h("span", { class: "block h-full bg-current opacity-60", style: { width: `${progressPercent(item)}%` } })),
             flag ? h("span", { class: "mt-1 flex items-center gap-1 text-small font-medium text-danger" }, icon("warning"), flag.message) : null,
@@ -201,7 +196,7 @@ export function flagsPanel(plotter, { onFix }) {
       return h(
         "li",
         { class: `rounded-lg p-2 text-sm ${flag.severity === "red" ? "bg-red-50 text-red-900 dark:bg-red-950 dark:text-red-100" : "bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100"}` },
-        h("p", null, flag.message, flag.acknowledged ? " (acknowledged)" : ""),
+        h("p", null, flag.message),
         fix ? h("p", { class: "text-small" }, `How to fix: ${fix.text} `, fix.to ? h("a", { href: fix.to, class: "inline-flex min-h-11 items-center font-medium underline" }, `Open ${fix.label}`) : null) : null,
         loadingId && plotter.can_edit ? h("button", { type: "button", class: "btn btn-outline mt-1", onclick: () => onFix(loadingId) }, icon("pencil"), "Fix") : null,
       );

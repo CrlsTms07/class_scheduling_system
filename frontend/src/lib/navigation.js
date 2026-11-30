@@ -55,7 +55,7 @@ export function roleWithScope(user) {
 }
 
 /**
- * @typedef {{ name: string, path: string, icon: import("@/components/icons.js").IconName, roles: RoleName[], ownRecord?: boolean }} NavItem
+ * @typedef {{ name: string, path: string, icon: import("@/components/icons.js").IconName, roles: RoleName[], ownRecord?: boolean, also?: string[] }} NavItem
  * @typedef {{ label: string, items: NavItem[] }} NavGroup
  */
 
@@ -65,6 +65,8 @@ const NAVIGATION = [
     label: "Main",
     items: [
       { name: "Dashboard", path: "/dashboard", icon: "dashboard", roles: EVERYONE },
+      // Plotting moved to the Schedule Plotter; the Schedule only shows (team decision, Nov 29, 2026).
+      { name: "Schedule Plotter", path: "/plotter", icon: "calendar-plus", roles: STAFF },
       { name: "Schedule", path: "/schedule", icon: "calendar-check", roles: STAFF },
       { name: "Approvals", path: "/approvals", icon: "circle-check", roles: ADMIN },
       { name: "Reports", path: "/reports", icon: "folder", roles: STAFF },
@@ -73,11 +75,12 @@ const NAVIGATION = [
   {
     label: "Setup",
     items: [
-      { name: "1 · Teachers", path: "/teachers", icon: "users", roles: STAFF },
-      { name: "2 · Subjects & Class Hours", path: "/subjects", icon: "book", roles: STAFF },
-      { name: "3 · Rooms & Buildings", path: "/buildings", icon: "building", roles: STAFF },
-      { name: "4 · Sections", path: "/sections", icon: "team", roles: STAFF },
-      { name: "5 · Teacher Loading", path: "/teacher-loading", icon: "clipboard", roles: STAFF },
+      // No numbering, no Teacher Loading and no Class Hours (team decision, Nov 29, 2026): subjects get
+      // their teachers in step 3 of the Schedule Plotter, and class hours are set in its step 2.
+      { name: "Teachers", path: "/teachers", icon: "users", roles: STAFF },
+      { name: "Subjects", path: "/subjects", icon: "book", roles: STAFF },
+      { name: "Sections", path: "/sections", icon: "team", roles: STAFF },
+      { name: "Rooms & Buildings", path: "/buildings", icon: "building", roles: STAFF },
     ],
   },
   {

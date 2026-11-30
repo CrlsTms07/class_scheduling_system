@@ -50,7 +50,7 @@ describe("copying another term's schedule", () => {
 
 describe("teacher loading", () => {
   it("warns when the teacher's shift does not match the section's", () => {
-    expect(shiftWarning("AM", "PM")).toBe("This teacher's shift is Morning (AM), but this section's is Afternoon (PM).");
+    expect(shiftWarning("AM", "PM")).toBe("This teacher's shift is AM Session, but this section's is PM Session.");
     expect(shiftWarning("WHOLE_DAY", "PM")).toBeNull();
     expect(shiftWarning("AM", "AM")).toBeNull();
   });

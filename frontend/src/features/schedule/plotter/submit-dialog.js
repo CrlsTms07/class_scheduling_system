@@ -1,21 +1,21 @@
 // @ts-check
 /**
- * Submit for approval. Flags that must be fixed stop it; every other flag is fixed first or
- * checked ("acknowledged") one by one, and a note can go to the Admin.
+ * Submit for approval. Every flag, red or amber, is fixed first (team decision, Nov 25, 2026: no more
+ * "acknowledging", so the Admin only gets schedules without problems). The flags show on the plotter
+ * while the classes are placed; here they are listed once more with how to fix each, and Submit
+ * stays off until there are none. A note can go to the Admin.
  */
 import { h, uid } from "@/lib/dom.js";
 import { openDialog, setBusy } from "@/components/dialog.js";
 import { toast } from "@/components/toast.js";
 import { submitSchedule } from "@/api/schedule.js";
+import { FLAG_FIXES } from "@/lib/schedule.js";
 
 /**
  * @param {{ plotter: import("@/lib/schedule.js").Plotter, termId: number }} props
  */
 export function openSubmitDialog({ plotter, termId }) {
-  const blocking = plotter.flags.filter(({ blocking: isBlocking }) => isBlocking);
-  const toAcknowledge = plotter.flags.filter(({ blocking: isBlocking, acknowledged }) => !isBlocking && !acknowledged);
-  /** @type {Set<string>} */
-  const checked = new Set();
+  const flags = plotter.flags;
   const noteId = uid("note");
   const note = /** @type {HTMLTextAreaElement} */ (h("textarea", { id: noteId, rows: 2, class: "input py-2" }));
 
@@ -25,10 +25,11 @@ export function openSubmitDialog({ plotter, termId }) {
       {
         type: "button",
         class: "btn btn-primary",
+        disabled: flags.length > 0,
         onclick: async () => {
           setBusy(submit, true, "Submitting...");
           try {
-            await submitSchedule(termId, plotter.section.id, { acknowledged_flags: [...checked], note: note.value.trim() || undefined });
+            await submitSchedule(termId, plotter.section.id, { note: note.value.trim() || undefined });
             toast.success(`${plotter.section.label} was sent to the Admin for approval.`);
             close();
           } catch (error) {
@@ -41,46 +42,35 @@ export function openSubmitDialog({ plotter, termId }) {
     )
   );
 
-  const refresh = () => {
-    submit.disabled = blocking.length > 0 || toAcknowledge.some(({ key }) => !checked.has(key));
-  };
-
   const { close } = openDialog({
     title: "Submit for approval",
     description: `${plotter.section.label}. The schedule is locked until the Admin reviews it.`,
     body: h(
       "div",
       { class: "space-y-4" },
-      blocking.map(({ message }) => h("p", { role: "alert", class: "rounded-lg border border-danger/40 bg-danger/5 p-3 text-sm text-danger" }, `${message} Fix this before submitting.`)),
-      toAcknowledge.length > 0
+      flags.length > 0
         ? h(
             "div",
             { class: "space-y-2" },
-            h("p", { class: "text-sm" }, "Fix these on the schedule, or check each one to submit anyway:"),
+            h("p", { role: "alert", class: "text-sm font-medium text-danger" }, `Fix ${flags.length === 1 ? "this flag" : `these ${flags.length} flags`} on the schedule first. A schedule with a flag cannot be submitted.`),
             h(
               "ul",
               { class: "space-y-2" },
-              toAcknowledge.map(({ key, message, severity }) =>
+              flags.map(({ type, message, severity }) =>
                 h(
                   "li",
-                  null,
-                  h(
-                    "label",
-                    { class: `flex min-h-11 items-center gap-3 rounded-lg p-2 text-sm ${severity === "red" ? "bg-red-50 text-red-900 dark:bg-red-950 dark:text-red-100" : "bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100"}` },
-                    h("input", { type: "checkbox", class: "size-5 shrink-0 accent-[var(--brand)]", onchange: (/** @type {Event} */ event) => { const box = /** @type {HTMLInputElement} */ (event.target); box.checked ? checked.add(key) : checked.delete(key); refresh(); } }),
-                    message,
-                  ),
+                  { class: `space-y-1 rounded-lg p-3 text-sm ${severity === "red" ? "bg-red-50 text-red-900 dark:bg-red-950 dark:text-red-100" : "bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100"}` },
+                  h("p", { class: "font-medium" }, message),
+                  FLAG_FIXES[/** @type {keyof typeof FLAG_FIXES} */ (type)] ? h("p", { class: "text-small" }, `How to fix: ${FLAG_FIXES[/** @type {keyof typeof FLAG_FIXES} */ (type)].text}`) : null,
                 ),
               ),
             ),
-            h("div", { class: "space-y-1" }, h("label", { class: "field-label", htmlFor: noteId }, "Note for the Admin (optional)"), note),
           )
-        : blocking.length === 0
-          ? h("p", { class: "text-sm" }, "No flags left to check. This schedule is ready to submit.")
-          : null,
+        : [
+            h("p", { class: "rounded-lg bg-success/10 p-3 text-sm text-success" }, "No flags: this schedule is ready to submit."),
+            h("div", { class: "space-y-1" }, h("label", { class: "field-label", htmlFor: noteId }, "Note for the Admin (optional)"), note),
+          ],
     ),
-    footer: [h("button", { type: "button", class: "btn btn-outline", onclick: () => close() }, "Cancel"), submit],
+    footer: [h("button", { type: "button", class: "btn btn-outline", onclick: () => close() }, flags.length > 0 ? "Back to the schedule" : "Cancel"), submit],
   });
-
-  refresh();
 }

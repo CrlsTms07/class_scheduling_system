@@ -7,6 +7,7 @@
  */
 import { h, replace } from "@/lib/dom.js";
 import { icon } from "@/components/icons.js";
+import { dateInput } from "@/components/date-input.js";
 import { confirmAction, openDialog, setBusy } from "@/components/dialog.js";
 import { skeletonList } from "@/components/loading.js";
 import { emptyState, pageHeader } from "@/components/page-header.js";
@@ -15,7 +16,7 @@ import { errorMessage } from "@/api/client.js";
 import { changeRecord, getRecords } from "@/api/records.js";
 import { watch } from "@/state/cache.js";
 import { loadTerms } from "@/state/term.js";
-import { termProblems, yearName, yearProblems } from "@/lib/calendar-rules.js";
+import { TERM_SCHOOL_DAYS, addSchoolDays, nextSchoolDay, schoolDays, termProblems, yearName, yearProblems } from "@/lib/calendar-rules.js";
 
 export const TERM_PRESETS = [
   { key: "terms", title: "3 Terms", hint: "Current DepEd", count: 3, label: "Term" },
@@ -23,55 +24,55 @@ export const TERM_PRESETS = [
   { key: "quarters", title: "4 Quarters", hint: "Four parts", count: 4, label: "Quarter" },
 ];
 const ORDINALS = ["First", "Second", "Third", "Fourth"];
-const DAY_MS = 86_400_000;
 
 /** "First Term", "Second Semester"... */
 export const termName = (/** @type {number} */ position, /** @type {string} */ label) => `${ORDINALS[position] ?? `No. ${position + 1}`} ${label}`;
 
 /**
- * Splits the school year evenly into terms, as a start the Admin can edit (in UTC, so a time zone
- * never moves a date).
+ * The terms of a new school year, one after another from its first day, each 68 to 70 school days
+ * (Monday to Friday, Nov 25, 2026): the school days are shared evenly within that range. A start
+ * the Admin can still edit.
  * @param {number} count @param {string} label @param {string} start @param {string} end
  */
 export function buildTerms(count, label, start, end) {
-  const startMs = Date.parse(start);
-  const endMs = Date.parse(end);
-  const hasDates = !Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs > startMs;
-  const totalDays = hasDates ? Math.round((endMs - startMs) / DAY_MS) + 1 : 0;
-  const dateAt = (/** @type {number} */ day) => new Date(startMs + day * DAY_MS).toISOString().slice(0, 10);
-  return Array.from({ length: count }, (_, index) => ({
-    name: termName(index, label),
-    start_date: hasDates ? dateAt(Math.floor((index * totalDays) / count)) : "",
-    end_date: hasDates ? dateAt(Math.floor(((index + 1) * totalDays) / count) - 1) : "",
-  }));
+  const hasDates = /^\d{4}-\d{2}-\d{2}$/.test(start ?? "") && /^\d{4}-\d{2}-\d{2}$/.test(end ?? "") && end > start;
+  const each = hasDates ? Math.min(TERM_SCHOOL_DAYS.max, Math.max(TERM_SCHOOL_DAYS.min, Math.floor(schoolDays(start, end) / count))) : 0;
+  /** @type {{ name: string, start_date: string, end_date: string }[]} */
+  const terms = [];
+  let from = hasDates ? nextSchoolDay(start) : "";
+  for (let index = 0; index < count; index += 1) {
+    const until = hasDates ? addSchoolDays(from, each) : "";
+    terms.push({ name: termName(index, label), start_date: from, end_date: until });
+    if (hasDates) from = addSchoolDays(until, 2);
+  }
+  return terms;
 }
 
-/** "2027-06-08" as "08/06/2027 · Tuesday" (day/month/year). */
-export function dayMonthYear(/** @type {string} */ date) {
+/** "2027-06-08" as "06/08/2027 · Tuesday" (month/day/year, Nov 26, 2026). */
+export function monthDayYear(/** @type {string} */ date) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return "";
   const [year, month, day] = date.split("-");
-  return `${day}/${month}/${year} · ${new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })}`;
+  return `${month}/${day}/${year} · ${new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })}`;
 }
 
 const formatDate = (/** @type {string} */ date) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 /**
- * A date field with the day/month/year reading under it, and its own error line. The error is set
+ * A date field typed or picked as mm/dd/yyyy, with its weekday under it, and its own error line. The error is set
  * while the date is chosen (it never waits for Next or Save).
  * @param {string} label @param {string} value @param {(value: string) => void} onChange
  */
 function dateField(label, value, onChange) {
   const id = `date-${Math.random().toString(36).slice(2, 8)}`;
-  const hint = h("p", { class: "field-help" }, dayMonthYear(value) || "dd/mm/yyyy");
+  const hint = h("p", { class: "field-help" }, monthDayYear(value) || "mm/dd/yyyy");
   const error = h("p", { id: `${id}-error`, class: "field-error", role: "alert", hidden: true });
-  const input = /** @type {HTMLInputElement} */ (h("input", { id, type: "date", class: "input", value, "aria-describedby": `${id}-error`, oninput: () => { hint.textContent = dayMonthYear(input.value) || "dd/mm/yyyy"; onChange(input.value); } }));
+  const input = dateInput({ id, value, label, describedBy: `${id}-error`, onChange: (iso) => { hint.textContent = monthDayYear(iso) || (input.isIncomplete() ? "Type the whole date: mm/dd/yyyy" : "mm/dd/yyyy"); onChange(iso); } });
   return Object.assign(h("div", { class: "space-y-1" }, h("label", { class: "field-label", htmlFor: id }, label), input, hint, error), {
     /** @param {string | undefined} message */
     setError(message) {
       error.textContent = message ?? "";
       error.hidden = !message;
-      input.setAttribute("aria-invalid", message ? "true" : "false");
-      input.classList.toggle("border-danger", !!message);
+      input.setInvalid(!!message);
     },
   });
 }
@@ -102,7 +103,17 @@ function termRows(terms, onChange) {
     const name = textField(`Name of part ${index + 1}`, term.name, (value) => { term.name = value; onChange(); });
     const start = dateField("Starts", term.start_date, (value) => { term.start_date = value; onChange(); });
     const end = dateField("Ends", term.end_date, (value) => { term.end_date = value; onChange(); });
-    return { element: h("div", { class: "grid gap-3 rounded-lg border p-3 sm:grid-cols-3" }, name, start, end), fields: { name, start_date: start, end_date: end } };
+    // How long it is, in school days (Monday to Friday), kept up to date while the dates change.
+    const length = h("p", { class: "text-small text-muted-foreground sm:col-span-3" });
+    const showLength = () => {
+      const days = schoolDays(term.start_date, term.end_date);
+      const isRight = days >= TERM_SCHOOL_DAYS.min && days <= TERM_SCHOOL_DAYS.max;
+      length.textContent = term.start_date && term.end_date ? `${days} school days (Monday to Friday) · a term has ${TERM_SCHOOL_DAYS.min} to ${TERM_SCHOOL_DAYS.max}` : `A term has ${TERM_SCHOOL_DAYS.min} to ${TERM_SCHOOL_DAYS.max} school days.`;
+      length.className = `text-small sm:col-span-3 ${term.start_date && term.end_date ? (isRight ? "text-success" : "text-danger") : "text-muted-foreground"}`;
+    };
+    showLength();
+    const element = h("div", { class: "grid gap-3 rounded-lg border p-3 sm:grid-cols-3", oninput: showLength }, name, start, end, length);
+    return { element, fields: { name, start_date: start, end_date: end } };
   });
 }
 
@@ -162,7 +173,7 @@ export async function render(container) {
         const copied = reply.copied ?? {};
         const lines = [copied.subjects ? `${copied.subjects} subjects` : "", copied.day_patterns ? `${copied.day_patterns} class hours` : "", copied.signatories ? "the signatories" : ""].filter(Boolean);
         await loadTerms();
-        toast.success(`SY ${name} was started${lines.length ? `, with ${lines.join(", ")} copied from SY ${latest.name}` : ""}. Make one of its terms active when it begins.`);
+        toast.success(`S.Y. ${name} was started${lines.length ? `, with ${lines.join(", ")} copied from S.Y. ${latest.name}` : ""}. Make one of its terms active when it begins.`);
         close();
       } catch (error) {
         toast.error(error);
@@ -177,11 +188,11 @@ export async function render(container) {
       const header = h("ol", { class: "grid grid-cols-3 gap-1 text-center text-small" }, steps.map((title, index) => h("li", { class: `rounded-lg px-1 py-2 ${index + 1 === step ? "bg-brand text-white" : index + 1 < step ? "bg-brand-soft text-brand" : "bg-surface-muted text-muted-foreground"}`, "aria-current": index + 1 === step ? "step" : null }, `${index + 1}. ${title}`)));
       if (step === 1) {
         const nameLine = h("p", { class: "rounded-lg bg-surface-muted p-3 text-sm" });
-        const showName = () => replace(nameLine, draft.start_date ? h("span", null, "School year: ", h("strong", null, `SY ${yearName(draft.start_date)}`), " (made from the first day)") : "The school year's name is made from the first day, like 2026-2027.");
+        const showName = () => replace(nameLine, draft.start_date ? h("span", null, "School year: ", h("strong", null, `S.Y. ${yearName(draft.start_date)}`), " (made from the first day)") : "The school year's name is made from the first day, like 2026-2027.");
         const startField = dateField("First day", draft.start_date, (value) => { draft.start_date = value; draft.terms = []; touched.add("start_date"); showName(); check(); });
         const endField = dateField("Last day", draft.end_date, (value) => { draft.end_date = value; draft.terms = []; touched.add("end_date"); check(); });
         check = () => {
-          const problems = yearProblems(draft, years);
+          const problems = yearProblems(draft, years, null, draft.count);
           const ok = !problems.start_date && !problems.end_date;
           // Nothing is shown before a date is chosen; after that, every problem at once.
           const isShown = touched.size > 0;
@@ -191,16 +202,19 @@ export async function render(container) {
           return ok;
         };
         showName();
-        replace(body, header, nameLine, h("div", { class: "grid gap-4 sm:grid-cols-2" }, startField, endField), h("p", { class: "field-help" }, "A school year is one year at most, and must not overlap another."));
+        replace(body, header, nameLine, h("div", { class: "grid gap-4 sm:grid-cols-2" }, startField, endField), h("p", { class: "field-help" }, `A school year is one year at most, must not overlap another, and must hold its terms: ${draft.count} terms of ${TERM_SCHOOL_DAYS.min} to ${TERM_SCHOOL_DAYS.max} school days (Monday to Friday) need at least ${draft.count * TERM_SCHOOL_DAYS.min}.`));
         next.disabled = false;
       } else if (step === 2) {
         const termsArea = h("div", { class: "space-y-3" });
+        const yearNote = h("div");
         /** @type {ReturnType<typeof termRows>} */
         let rows = [];
         check = () => {
           const ok = showTermProblems(rows, termProblems(draft.terms, draft));
-          next.disabled = !ok;
-          return ok;
+          const yearProblem = yearProblems(draft, years, null, draft.terms.length).end_date;
+          replace(yearNote, yearProblem ? h("p", { role: "alert", class: "field-error" }, `${yearProblem} Go back to change the last day, or choose fewer parts.`) : null);
+          next.disabled = !ok || !!yearProblem;
+          return ok && !yearProblem;
         };
         const drawTerms = () => {
           rows = termRows(draft.terms, () => check());
@@ -215,7 +229,8 @@ export async function render(container) {
           header,
           presetButtons,
           draft.preset === "custom" ? h("div", { class: "grid gap-4 sm:grid-cols-2" }, textField("What a part is called", draft.label, (value) => { draft.label = value || "Term"; }), h("div", { class: "space-y-1" }, h("label", { class: "field-label" }, "How many parts"), h("div", { class: "flex gap-2" }, [1, 2, 3, 4].map((count) => h("button", { type: "button", "aria-pressed": String(draft.count === count), class: `btn border ${draft.count === count ? "border-brand bg-brand text-white" : "bg-surface"}`, onclick: () => { draft.count = count; draft.terms = buildTerms(count, draft.label, draft.start_date, draft.end_date); draw(); } }, String(count)))))) : null,
-          h("p", { class: "field-help" }, `The dates are split evenly to start with. Each part lies inside SY ${yearName(draft.start_date)}, one after another, and lasts at least 2 months.`),
+          h("p", { class: "field-help" }, `Each part lies inside S.Y. ${yearName(draft.start_date)}, one after another, and lasts ${TERM_SCHOOL_DAYS.min} to ${TERM_SCHOOL_DAYS.max} school days (Monday to Friday). The dates are filled in for you to start with.`),
+          yearNote,
           termsArea,
         );
         drawTerms();
@@ -223,9 +238,9 @@ export async function render(container) {
         check = () => true;
         next.disabled = false;
         replace(body, header, h("dl", { class: "grid gap-x-4 gap-y-2 rounded-lg border p-3 text-sm sm:grid-cols-3" },
-          h("dt", { class: "text-muted-foreground" }, "School year"), h("dd", { class: "font-medium sm:col-span-2" }, `SY ${yearName(draft.start_date)}: ${dayMonthYear(draft.start_date)} to ${dayMonthYear(draft.end_date)}`),
+          h("dt", { class: "text-muted-foreground" }, "School year"), h("dd", { class: "font-medium sm:col-span-2" }, `S.Y. ${yearName(draft.start_date)}: ${monthDayYear(draft.start_date)} to ${monthDayYear(draft.end_date)}`),
           h("dt", { class: "text-muted-foreground" }, `${draft.label}s`), h("dd", { class: "sm:col-span-2" }, h("ul", null, draft.terms.map((term) => h("li", null, `${term.name}: ${formatDate(term.start_date)} – ${formatDate(term.end_date)}`)))),
-          h("dt", { class: "text-muted-foreground" }, "Copied"), h("dd", { class: "sm:col-span-2" }, latest ? `Subjects, class hours and signatories of SY ${latest.name}` : "Nothing: this is the first school year"),
+          h("dt", { class: "text-muted-foreground" }, "Copied"), h("dd", { class: "sm:col-span-2" }, latest ? `Subjects, class hours and signatories of S.Y. ${latest.name}` : "Nothing: this is the first school year"),
         ), h("p", { class: "field-help" }, "Everything is saved together. Teachers stay from year to year; add this year's sections after. The current active term stays active until you switch."));
       }
     };
@@ -246,10 +261,10 @@ export async function render(container) {
     let endField;
     const nameLine = h("p", { class: "rounded-lg bg-surface-muted p-3 text-sm" });
     const check = () => {
-      const problems = yearProblems(draft, years, year.id);
+      const problems = yearProblems(draft, years, year.id, draft.terms.length);
       startField.setError(problems.start_date);
       endField.setError(problems.end_date);
-      replace(nameLine, "School year: ", h("strong", null, `SY ${yearName(draft.start_date) || year.name}`), " (made from the first day)");
+      replace(nameLine, "School year: ", h("strong", null, `S.Y. ${yearName(draft.start_date) || year.name}`), " (made from the first day)");
       const ok = showTermProblems(rows, termProblems(draft.terms, draft)) && !problems.start_date && !problems.end_date;
       save.disabled = !ok;
       return ok;
@@ -282,7 +297,7 @@ export async function render(container) {
       try {
         await changeRecord(`/school-years/${year.id}`, "PUT", { name, start_date: draft.start_date, end_date: draft.end_date, term_label: draft.label, terms: draft.terms.map((/** @type {any} */ term) => ({ name: term.name, start_date: term.start_date, end_date: term.end_date })) });
         await loadTerms();
-        toast.success(`SY ${name} was saved.`);
+        toast.success(`S.Y. ${name} was saved.`);
         close();
       } catch (error) {
         toast.error(error);
@@ -290,17 +305,17 @@ export async function render(container) {
       }
     } }, "Save changes"));
     const remove = h("button", { type: "button", class: "btn btn-outline text-danger sm:mr-auto", disabled: !!year.cannot_delete_reason, title: year.cannot_delete_reason ?? undefined, onclick: async () => {
-      if (!(await confirmAction({ title: `Delete SY ${year.name}?`, message: "Its terms, subjects, class hours and signatories are deleted.", confirmLabel: "Yes, delete" }))) return;
+      if (!(await confirmAction({ title: `Delete S.Y. ${year.name}?`, message: "Its terms, subjects, class hours and signatories are deleted.", confirmLabel: "Yes, delete" }))) return;
       try {
         await changeRecord(`/school-years/${year.id}`, "DELETE");
         await loadTerms();
-        toast.success(`SY ${year.name} was deleted.`);
+        toast.success(`S.Y. ${year.name} was deleted.`);
         close();
       } catch (error) {
         toast.error(error);
       }
     } }, icon("trash"), "Delete");
-    const { close } = openDialog({ title: `Calendar settings · SY ${year.name}`, description: "A part that already has schedules cannot be removed.", size: "lg", body, footer: [remove, h("button", { type: "button", class: "btn btn-outline", onclick: () => close() }, "Cancel"), save] });
+    const { close } = openDialog({ title: `Calendar settings · S.Y. ${year.name}`, description: "A part that already has schedules cannot be removed.", size: "lg", body, footer: [remove, h("button", { type: "button", class: "btn btn-outline", onclick: () => close() }, "Cancel"), save] });
     draw();
   };
 
@@ -325,9 +340,9 @@ export async function render(container) {
         years.length === 0
           ? emptyState({ title: "No school year yet", text: "Start the first school year: its name, dates and terms.", action: h("button", { type: "button", class: "btn btn-primary", onclick: () => startYearWizard() }, icon("plus"), "Start a new school year") })
           : years.map((year) =>
-              h("section", { "aria-label": `SY ${year.name}`, class: "card space-y-3 p-4" },
+              h("section", { "aria-label": `S.Y. ${year.name}`, class: "card space-y-3 p-4" },
                 h("div", { class: "flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between" },
-                  h("div", null, h("h2", { class: "text-lg font-semibold text-accent" }, `SY ${year.name}`), h("p", { class: "text-small text-muted-foreground" }, `${formatDate(year.start_date)} – ${formatDate(year.end_date)} · ${year.term_count} ${year.term_label.toLowerCase()}${year.term_count === 1 ? "" : "s"} · ${year.counts.subjects} subjects, ${year.counts.sections} sections`)),
+                  h("div", null, h("h2", { class: "text-lg font-semibold text-accent" }, `S.Y. ${year.name}`), h("p", { class: "text-small text-muted-foreground" }, `${formatDate(year.start_date)} – ${formatDate(year.end_date)} · ${year.term_count} ${year.term_label.toLowerCase()}${year.term_count === 1 ? "" : "s"} · ${year.counts.subjects} subjects, ${year.counts.sections} sections`)),
                   h("button", { type: "button", class: "btn btn-outline", onclick: () => calendarSettings(year) }, icon("file-cog"), "Calendar settings"),
                 ),
                 h("ul", { class: "grid gap-2 sm:grid-cols-2 xl:grid-cols-4" }, year.terms.map((/** @type {any} */ term) =>

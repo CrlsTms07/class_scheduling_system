@@ -34,6 +34,8 @@ export function appShell(navigate) {
             {
               href: item.path,
               "data-nav": item.path,
+              // An item may light up for other pages too.
+              "data-also": item.also?.join(" "),
               class: "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-foreground hover:bg-surface-muted",
             },
             icon(item.icon, "size-5"),
@@ -97,7 +99,7 @@ export function appShell(navigate) {
         value: termState.term.id,
         onChange: (value) => {
           selectTerm(Number(value));
-          toast.info(`Now showing ${termState.term?.name}, SY ${termState.term?.school_year.name}.`);
+          toast.info(`Now showing ${termState.term?.name}, S.Y. ${termState.term?.school_year.name}.`);
         },
       })
     : h("p", { class: "text-sm text-muted-foreground" }, "No school year yet");
@@ -166,7 +168,8 @@ export function appShell(navigate) {
   const update = (/** @type {string} */ pathname) => {
     for (const link of frame.querySelectorAll("[data-nav]")) {
       const path = /** @type {HTMLElement} */ (link).dataset.nav ?? "";
-      const isHere = pathname === path || pathname.startsWith(`${path}/`);
+      const also = (/** @type {HTMLElement} */ (link).dataset.also ?? "").split(" ").filter(Boolean);
+      const isHere = [path, ...also].some((each) => pathname === each || pathname.startsWith(`${each}/`));
       link.classList.toggle("bg-brand", isHere);
       link.classList.toggle("text-white", isHere);
       link.classList.toggle("hover:bg-surface-muted", !isHere);

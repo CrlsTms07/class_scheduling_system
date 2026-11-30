@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Step 3 of the setup: Rooms & Buildings (before Sections, since each section needs its room). Junior High and Senior High keep their own buildings;
+ * Step 4 of the setup: Rooms & Buildings (after Sections since Nov 25, 2026; a room can also be added from the section form). Junior High and Senior High keep their own buildings;
  * a shared building (gym, library) is changed by the Admin only (team decision, Nov 13, 2026).
  */
 import { h, replace } from "@/lib/dom.js";
@@ -27,7 +27,7 @@ export async function render(container) {
     openFormDialog({
       title: building ? `Edit ${building.name}` : "Add a building",
       fields: [
-        { name: "name", label: "Building name", required: true, value: building?.name, check: (value) => (known.some((other) => other.id !== building?.id && sameName(other.name, value)) ? `${value.trim()} is already in the list.` : null) },
+        { name: "name", label: "Building Name", required: true, value: building?.name, check: (value) => (known.some((other) => other.id !== building?.id && sameName(other.name, value)) ? `${value.trim()} is already in the list.` : null) },
         ...(isAdmin ? [{ name: "department", label: "Used by", type: /** @type {const} */ ("select"), required: true, value: building ? (building.department ?? "BOTH") : "", options: usedByOptions, help: "Who holds classes here. The Junior High Chairperson sees only Junior High and shared buildings; the Senior High Master Teacher sees only Senior High and shared ones." }] : []),
       ],
       submitLabel: building ? "Save changes" : "Add building",
@@ -44,7 +44,7 @@ export async function render(container) {
       title: room ? `Edit room ${room.room_number}` : `Add a room to ${building.name}`,
       fields: [
         { name: "room_number", label: "Room number", required: true, value: room?.room_number, check: (value) => ((building.rooms ?? []).some((/** @type {any} */ other) => other.id !== room?.id && sameName(String(other.room_number), String(value))) ? `${building.name} already has room ${String(value).trim()}.` : null) },
-        { name: "room_name", label: "Room name", value: room?.room_name, help: "Like Science Lab" },
+        { name: "room_name", label: "Room Name", value: room?.room_name, help: "Like Science Lab" },
         { name: "capacity", label: "Capacity", type: "number", min: 1, max: 200, value: room?.capacity, help: "How many students fit" },
         { name: "in_charge", label: "In charge", value: room?.in_charge, help: "Who looks after the room" },
         { name: "is_active", label: "In use", type: "checkbox", value: room ? room.is_active : true, help: "Rooms not in use are not offered on schedules." },
@@ -63,21 +63,41 @@ export async function render(container) {
     h(
       "div",
       { class: "space-y-5 p-4 sm:p-6" },
-      pageHeader({ icon: "building", title: "Rooms & Buildings", description: "Step 3 of the setup: the buildings and rooms classes are held in. Each section needs its room in step 4.", crumbs: [{ label: "Home", to: "/dashboard" }, { label: "Rooms & Buildings" }], actions: h("button", { type: "button", class: "btn btn-primary", onclick: () => buildingForm() }, icon("plus"), "Add building") }),
+      pageHeader({ icon: "building", title: "Rooms & Buildings", description: "The buildings and rooms classes are held in.", crumbs: [{ label: "Home", to: "/dashboard" }, { label: "Rooms & Buildings" }], actions: h("button", { type: "button", class: "btn btn-primary", onclick: () => buildingForm() }, icon("plus"), "Add building") }),
       content,
     ),
   );
 
+  // A search on every setup page (team decision, Nov 29, 2026): building, room or person in charge.
+  // Junior High and Senior High buttons (Nov 30, 2026): a shared building shows in both.
+  const ui = { search: "", level: "" };
+  const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input pl-10", placeholder: "Building, room or person in charge", "aria-label": "Search rooms and buildings", oninput: () => { ui.search = searchInput.value; draw(); } }));
+
   const draw = async () => {
     try {
-      const buildings = await getRecords("/buildings");
-      known = buildings;
-      const rooms = buildings.flatMap((/** @type {any} */ building) => building.rooms);
+      const all = await getRecords("/buildings");
+      known = all;
+      const words = ui.search.trim().toLowerCase();
+      const roomText = (/** @type {any} */ room) => `room ${room.room_number} ${room.room_name ?? ""} ${room.in_charge ?? ""}`.toLowerCase();
+      // A building matching by name shows all its rooms; otherwise only its matching rooms.
+      const ofLevel = all.filter((/** @type {any} */ building) => !ui.level || !building.department || building.department === ui.level);
+      const buildings = !words ? ofLevel : ofLevel
+        .map((/** @type {any} */ building) => (building.name.toLowerCase().includes(words) ? building : { ...building, rooms: building.rooms.filter((/** @type {any} */ room) => roomText(room).includes(words)) }))
+        .filter((/** @type {any} */ building) => building.name.toLowerCase().includes(words) || building.rooms.length > 0);
+      const rooms = all.flatMap((/** @type {any} */ building) => building.rooms);
       const tile = (/** @type {string} */ label, /** @type {number} */ value) => h("div", { class: "card p-4" }, h("p", { class: "text-small text-muted-foreground" }, label), h("p", { class: "text-2xl font-bold text-accent" }, String(value)));
       replace(
         content,
-        h("div", { class: "grid grid-cols-2 gap-3 lg:grid-cols-4" }, tile("Buildings", buildings.length), tile("Rooms", rooms.length), tile("In use", rooms.filter((/** @type {any} */ room) => room.is_active).length), tile("Seats (capacity)", rooms.reduce((/** @type {number} */ sum, /** @type {any} */ room) => sum + (room.capacity ?? 0), 0))),
-        buildings.length === 0
+        h(
+          "div",
+          { class: "card flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between" },
+          h("div", { role: "group", "aria-label": "Department", class: "flex flex-wrap gap-2" }, [["", "All"], ["JHS", "Junior High"], ["SHS", "Senior High"]].map(([value, label]) => h("button", { type: "button", "aria-pressed": String(ui.level === value), class: `btn border ${ui.level === value ? "border-brand bg-brand text-white" : "bg-surface"}`, onclick: () => { ui.level = value; draw(); } }, label))),
+          h("div", { class: "relative sm:w-96" }, h("span", { class: "pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" }, icon("search")), searchInput),
+        ),
+        h("div", { class: "grid grid-cols-2 gap-3 lg:grid-cols-4" }, tile("Buildings", all.length), tile("Rooms", rooms.length), tile("In use", rooms.filter((/** @type {any} */ room) => room.is_active).length), tile("Seats (capacity)", rooms.reduce((/** @type {number} */ sum, /** @type {any} */ room) => sum + (room.capacity ?? 0), 0))),
+        all.length > 0 && buildings.length === 0
+          ? h("p", { class: "card p-4 text-sm text-muted-foreground" }, ui.search ? `Nothing matches "${ui.search}".` : "No building of this department yet.")
+          : buildings.length === 0
           ? emptyState({ title: "No buildings yet", text: "Add your first building, then its rooms.", action: h("button", { type: "button", class: "btn btn-primary", onclick: () => buildingForm() }, icon("plus"), "Add building") })
           : buildings.map((/** @type {any} */ building) => {
               const canEdit = building.can_edit !== false;

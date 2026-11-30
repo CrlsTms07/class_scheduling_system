@@ -163,7 +163,7 @@ export async function render(container, { query, navigate }) {
       });
     };
     const copyButton = /** @type {HTMLButtonElement} */ (h("button", { type: "button", class: "btn btn-outline", onclick: async () => {
-      if (!(await confirmAction({ title: "Use these for every term?", message: `The signatories of ${term.name} replace those of the other terms of SY ${term.school_year.name}.`, confirmLabel: "Yes, copy them", danger: false }))) return;
+      if (!(await confirmAction({ title: "Use these for every term?", message: `The signatories of ${term.name} replace those of the other terms of S.Y. ${term.school_year.name}.`, confirmLabel: "Yes, copy them", danger: false }))) return;
       setBusy(copyButton, true, "Copying...");
       try {
         const reply = await changeRecord(`/terms/${term.id}/signatories/copy`, "POST");
@@ -198,7 +198,7 @@ export async function render(container, { query, navigate }) {
     replace(
       content,
       h("div", { class: "flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between" },
-        h("p", { class: "text-sm text-muted-foreground" }, `Signatories of ${term.name}, SY ${term.school_year.name}. Each department's Class Program has its own.`),
+        h("p", { class: "text-sm text-muted-foreground" }, `Signatories of ${term.name}, S.Y. ${term.school_year.name}. Each department's Class Program has its own.`),
         list.length ? copyButton : null,
       ),
       block("JHS"),

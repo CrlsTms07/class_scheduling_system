@@ -57,12 +57,25 @@ export async function getFreePeriods(termId, sectionId, { teacherId, roomId }) {
  * Places a subject in a period on some days.
  * @param {number} termId
  * @param {number} sectionId
- * @param {{ slotId: number, section_subject_id: number, room_id: number | null, days: number[] }} input
+ * @param {{ slotId: number, section_subject_id: number, room_id: number | null, days: number[], homeroom_hour?: "first" | "last" }} input
  *   room_id: null for an asynchronous session (Senior High), which needs no room
  */
 export async function assignSlot(termId, sectionId, { slotId, ...body }) {
   const { data } = /** @type {{ data: Plotter }} */ (await api(`/terms/${termId}/sections/${sectionId}/slots/${slotId}`, { method: "PUT", body }));
   return keep(termId, sectionId, data);
+}
+
+/**
+ * Puts the section's HGP at its grade's fixed time (Dec 1, 2026). placed: the time, or null when
+ * HGP was already on the schedule.
+ * @param {number} termId
+ * @param {number} sectionId
+ * @returns {Promise<{ day: number, start_time: string, end_time: string } | null>}
+ */
+export async function placeHomeroom(termId, sectionId) {
+  const { data, placed } = /** @type {{ data: Plotter, placed: { day: number, start_time: string, end_time: string } | null }} */ (await api(`/terms/${termId}/sections/${sectionId}/homeroom`, { method: "POST" }));
+  keep(termId, sectionId, data);
+  return placed;
 }
 
 /**
@@ -117,10 +130,10 @@ export async function placeActivity(termId, sectionId, { slotId, ...body }) {
 }
 
 /**
- * Sends the schedule to the Admin, with the flags the user checked.
+ * Sends the schedule to the Admin (only without flags, Nov 25, 2026), with an optional note.
  * @param {number} termId
  * @param {number} sectionId
- * @param {{ acknowledged_flags: string[], note?: string }} body
+ * @param {{ note?: string }} body
  */
 export async function submitSchedule(termId, sectionId, body) {
   const { data } = /** @type {{ data: Plotter }} */ (await api(`/terms/${termId}/sections/${sectionId}/submit`, { method: "POST", body }));
@@ -209,27 +222,6 @@ export function getSections(termId) {
  */
 export function getScheduleMap(termId) {
   return load(["terms", termId, "schedule-map"], async () => /** @type {{ data: any }} */ (await api(`/terms/${termId}/schedule-map`)).data);
-}
-
-/**
- * The sections of a school year with their home rooms, for "Add section" on a room.
- * @param {number} yearId
- * @returns {Promise<{ id: number, label: string, grade: number, home_room: string | null }[]>}
- */
-export function getYearSections(yearId) {
-  return load(["school-years", yearId, "sections"], async () => /** @type {{ data: any }} */ (await api(`/school-years/${yearId}/sections`)).data);
-}
-
-/**
- * Makes a room the section's home (JHS) or usual (SHS) room.
- * @param {number} termId
- * @param {number} sectionId
- * @param {number | null} roomId
- */
-export async function setSectionRoom(termId, sectionId, roomId) {
-  await api(`/sections/${sectionId}/room`, { method: "PUT", body: { room_id: roomId } });
-  invalidate(["terms", termId]);
-  invalidate(["school-years"]);
 }
 
 /**

@@ -21,7 +21,7 @@ import { changeRecord, getRecords } from "@/api/records.js";
 import { load, watch } from "@/state/cache.js";
 import { termState } from "@/state/term.js";
 import { DAY_NAMES } from "@/lib/schedule.js";
-import { timeRange } from "@/lib/time.js";
+import { formatTime } from "@/lib/time.js";
 
 const SHIFTS = SHIFT_LABELS;
 const LEVEL_TABS = [["", "All"], ["JHS", "Junior High"], ["SHS", "Senior High"], ["none", "No classes yet"]];
@@ -71,25 +71,7 @@ export async function render(container, { query }) {
     options.departments
       .filter((/** @type {any} */ item) => !isAdmin || !level || item.level === level || item.level === null)
       .map((/** @type {any} */ item) => ({ value: item.id, label: item.name, hint: isAdmin && item.level === null ? "Level not set yet" : undefined }));
-  const departmentActions = {
-    onCreate: async (/** @type {string} */ typed) => {
-      if (isAdmin && !deptChoice.level) throw new Error("Choose Junior High or Senior High first.");
-      const { data } = /** @type {{ data: { id: number, name: string, level: string | null } }} */ (await api("/personnel-options/departments", { method: "POST", body: { name: typed, ...(isAdmin ? { level: deptChoice.level } : {}) } }));
-      options.departments.push(data);
-      return { value: data.id, label: data.name };
-    },
-    onRename: async (/** @type {{ value: string | number }} */ option, /** @type {string} */ name) => {
-      await changeRecord(`/personnel-options/departments/${option.value}`, "PUT", { name });
-      const found = options.departments.find((/** @type {any} */ item) => item.id === Number(option.value));
-      if (found) found.name = name;
-    },
-    onDelete: async (/** @type {{ value: string | number }} */ option) => {
-      await changeRecord(`/personnel-options/departments/${option.value}`, "DELETE");
-      options.departments = options.departments.filter((/** @type {any} */ item) => item.id !== Number(option.value));
-    },
-  };
-
-  /** Add, rename and delete a department or designation right in its dropdown. */
+  /** Add, rename and delete a designation right in its dropdown. */
   const listActions = (/** @type {string} */ type) => ({
     onCreate: addOption(type),
     onRename: async (/** @type {{ value: string | number }} */ option, /** @type {string} */ name) => { await changeRecord(`/personnel-options/${type}/${option.value}`, "PUT", { name }); },
@@ -121,13 +103,13 @@ export async function render(container, { query }) {
       title: teacher ? `Edit ${teacher.printed_name}` : "Add a teacher",
       description: `A teaching personnel record. Tasks are for ${term.name}.`,
       fields: [
-        { name: "first_name", label: "First name", required: true, value: teacher?.first_name },
-        { name: "middle_name", label: "Middle name", value: teacher?.middle_name ?? "" },
-        { name: "last_name", label: "Last name", required: true, value: teacher?.last_name },
+        { name: "first_name", label: "First Name", required: true, value: teacher?.first_name },
+        { name: "middle_name", label: "Middle Name", value: teacher?.middle_name ?? "" },
+        { name: "last_name", label: "Last Name", required: true, value: teacher?.last_name },
         { name: "suffix", label: "Suffix", value: teacher?.suffix ?? "" },
         // The Admin chooses Junior High or Senior High first; then the list shows that level's departments.
         ...(isAdmin ? [{ name: "department_level", label: "Department of", type: /** @type {const} */ ("select"), required: true, value: teacher?.department_level ?? "", options: Object.entries(LEVELS).map(([value, label]) => ({ value, label })), help: "Junior High or Senior High. The departments of that level show below.", check: (/** @type {any} */ value) => { deptChoice.level = value ?? ""; return null; } }] : []),
-        { name: "department_id", label: "Department", type: "select", required: true, value: teacher?.department_id ?? "", help: isAdmin ? "Choose Junior High or Senior High first. Type a new name to add it to that level; use the pencil or trash beside a name to rename or delete it." : "Your level's departments. Type a new name to add it; use the pencil or trash beside a name to rename or delete it.", options: departmentOptions(teacher?.department_level ?? ""), optionsFor: (values) => departmentOptions(values.department_level ?? ""), check: (value, values) => (isAdmin && !values.department_level ? "Choose Junior High or Senior High first." : null), ...departmentActions },
+        { name: "department_id", label: "Department", type: "select", required: true, value: teacher?.department_id ?? "", help: isAdmin ? "Choose Junior High or Senior High first, then its department. The list of departments is kept in Users & Roles → Departments." : "Your level's departments. Only the Admin adds or deletes departments.", options: departmentOptions(teacher?.department_level ?? ""), optionsFor: (values) => departmentOptions(values.department_level ?? ""), check: (value, values) => (isAdmin && !values.department_level ? "Choose Junior High or Senior High first." : null) },
         { name: "designation_id", label: "Designation", type: "select", required: true, value: teacher?.designation_id ?? "", help: "Like Teacher I or Master Teacher I. Type a new name to add it; use the pencil or trash beside a name to rename or delete it.", options: options.designations.map((/** @type {any} */ item) => ({ value: item.id, label: item.name })), ...listActions("designations") },
         { name: "shift", label: "Shift", type: "select", required: true, value: teacher?.shift ?? defaultShift(session.user?.role), options: shiftOptions(session.user?.role, teacher?.shift) },
         { name: "task_ids", label: `Tasks this ${term.school_year.term_label.toLowerCase()}`, type: "multi", wide: true, value: teacher?.task_ids ?? [], options: options.tasks.map((/** @type {any} */ item) => ({ value: item.id, label: item.name })), help: "Like ICT Coordinator, SSG Adviser or Lab Manager. Change the list of tasks with Tasks on the Teachers page." },
@@ -152,7 +134,7 @@ export async function render(container, { query }) {
     h(
       "div",
       { class: "space-y-5 p-4 sm:p-6" },
-      pageHeader({ icon: "users", title: "Teachers", description: `Step 1 of the setup: the teachers, ${term.name}, SY ${term.school_year.name}. Non-teaching personnel are not part of the system.`, crumbs: [{ label: "Home", to: "/dashboard" }, { label: "Teachers" }], actions: [h("button", { type: "button", class: "btn btn-outline", onclick: editTasks }, icon("clipboard"), "Tasks"), h("button", { type: "button", class: "btn btn-primary", onclick: () => teacherForm() }, icon("plus"), "Add teacher")] }),
+      pageHeader({ icon: "users", title: "Teachers", description: `The teachers, ${term.name}, S.Y. ${term.school_year.name}, with their loads. Non-teaching personnel are not part of the system.`, crumbs: [{ label: "Home", to: "/dashboard" }, { label: "Teachers" }], actions: [h("button", { type: "button", class: "btn btn-outline", onclick: editTasks }, icon("clipboard"), "Tasks"), h("button", { type: "button", class: "btn btn-primary", onclick: () => teacherForm() }, icon("plus"), "Add teacher")] }),
       content,
     ),
   );
@@ -174,7 +156,7 @@ export async function render(container, { query }) {
           searchableSelect({ label: "Status", value: ui.status, options: [{ value: "", label: "Active and inactive" }, { value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }], onChange: (value) => { ui.status = String(value); draw(); } }),
         ),
         teachers.length === 0
-          ? emptyState({ title: "No teachers yet", text: "Add the school's teachers. A teacher can also be added from Teacher Loading by typing a new name.", action: h("button", { type: "button", class: "btn btn-primary", onclick: () => teacherForm() }, icon("plus"), "Add teacher") })
+          ? emptyState({ title: "No teachers yet", text: "Add the school's teachers. A teacher can also be added in step 3 of the Schedule Plotter by typing a new name.", action: h("button", { type: "button", class: "btn btn-primary", onclick: () => teacherForm() }, icon("plus"), "Add teacher") })
           : shown.length === 0
             ? noMatches({
                 noun: "teacher",
@@ -196,7 +178,8 @@ export async function render(container, { query }) {
                   { label: "Name", primary: true, cell: (/** @type {any} */ teacher) => h("div", { class: "space-y-1" }, h("a", { href: `/teachers/${teacher.id}`, class: "inline-flex min-h-11 items-center text-brand underline-offset-2 hover:underline" }, teacher.printed_name), levelBadges(teacher)) },
                   { label: "Department", cell: (/** @type {any} */ teacher) => teacher.department ?? h("span", { class: "badge bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100" }, "No department yet") },
                   { label: "Shift", cell: (/** @type {any} */ teacher) => SHIFTS[/** @type {keyof typeof SHIFTS} */ (teacher.shift)] },
-                  { label: "Subjects", cell: (/** @type {any} */ teacher) => `${teacher.assigned} of ${teacher.max_subjects}` },
+                  // The number of loads (Nov 29, 2026: Teacher Loading was removed): subjects plus an advisory.
+                  { label: "Loads", cell: (/** @type {any} */ teacher) => { const loads = teacher.loads ?? teacher.assigned; return h("span", { class: "block" }, h("span", { class: `block font-semibold ${loads > teacher.max_subjects ? "text-danger" : loads === teacher.max_subjects ? "text-warning" : ""}` }, `${loads} of ${teacher.max_subjects}`), h("span", { class: "block text-small text-muted-foreground" }, `${teacher.assigned} ${teacher.assigned === 1 ? "subject" : "subjects"}${teacher.advisory ? " + advisory" : ""}`)); } },
                   { label: "Advisory", cell: (/** @type {any} */ teacher) => teacher.advisory ?? "–" },
                   { label: "Account", cell: (/** @type {any} */ teacher) => teacher.account_email ?? "None" },
                 ],
@@ -216,6 +199,81 @@ export async function render(container, { query }) {
   const stop = watch(["records"], draw);
   await draw();
   return stop;
+}
+
+/**
+ * A teacher's week (team decision, Nov 27, 2026): one card per day, Monday to Friday, each opening
+ * to its classes in time order with the time, section, grade, subject and room. Today's day is
+ * open at first; a search finds a section, subject or room in every day.
+ * @param {any[]} classes  from /terms/{term}/teachers/{teacher}/schedule
+ */
+function teacherDays(classes) {
+  /** @type {{ day: number, start_time: string, end_time: string, minutes: number, room: string | null, status: string, section: string, section_name: string | null, section_id: number | null, grade: number | null, subject: string | null }[]} */
+  const meetings = classes.flatMap((item) => item.meetings.map((/** @type {any} */ meeting) => ({ ...meeting, section: item.section, section_name: item.section_name ?? null, section_id: item.section_id, grade: item.grade ?? null, subject: item.subject })));
+  const today = new Date().getDay();
+  const ui = { search: "" };
+  const list = h("div", { class: "space-y-3" });
+  const lengthText = (/** @type {number} */ minutes) => (minutes % 60 === 0 ? `${minutes / 60} ${minutes === 60 ? "hour" : "hours"}` : `${minutes} mins`);
+  const STATUS = /** @type {Record<string, string>} */ ({ draft: "Draft", pending: "Pending" });
+
+  const draw = () => {
+    const words = ui.search.trim().toLowerCase();
+    replace(
+      list,
+      [1, 2, 3, 4, 5].map((day) => {
+        const items = meetings
+          .filter((meeting) => meeting.day === day && (!words || `${meeting.section} ${meeting.subject ?? ""} ${meeting.room ?? ""}`.toLowerCase().includes(words)))
+          .sort((a, b) => a.start_time.localeCompare(b.start_time));
+        const sections = new Set(items.map((item) => item.section)).size;
+        return h(
+          "details",
+          { class: "card group overflow-hidden", open: words ? items.length > 0 : day === today },
+          h(
+            "summary",
+            { class: "flex min-h-16 cursor-pointer list-none items-center gap-3 px-4 py-3 hover:bg-surface-muted [&::-webkit-details-marker]:hidden" },
+            h("span", { class: "grid size-10 shrink-0 place-items-center rounded-lg bg-brand text-sm font-bold text-white", "aria-hidden": "true" }, DAY_NAMES[day].slice(0, day === 4 ? 2 : 1)),
+            h("span", { class: "min-w-0 flex-1" }, h("span", { class: "block font-semibold" }, DAY_NAMES[day]), h("span", { class: "block text-small text-muted-foreground" }, items.length ? `${items.length} ${items.length === 1 ? "class" : "classes"} · ${sections} ${sections === 1 ? "section" : "sections"}` : "No classes")),
+            icon("chevron-down", "size-5 text-muted-foreground transition-transform group-open:rotate-180"),
+          ),
+          items.length === 0
+            ? h("p", { class: "border-t px-4 py-4 text-sm text-muted-foreground" }, words ? "Nothing matches the search on this day." : "No classes on this day.")
+            : h(
+                "ol",
+                { class: "divide-y border-t" },
+                items.map((item) =>
+                  h(
+                    "li",
+                    { class: "flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3" },
+                    h(
+                      "div",
+                      { class: "w-28 shrink-0" },
+                      h("span", { class: "inline-flex rounded-full bg-surface-muted px-2 py-0.5 text-xs font-medium" }, lengthText(item.minutes)),
+                      h("span", { class: "block font-semibold tabular-nums" }, formatTime(item.start_time)),
+                      h("span", { class: "block text-xs tabular-nums text-muted-foreground" }, `to ${formatTime(item.end_time)}`),
+                    ),
+                    h(
+                      "div",
+                      { class: "min-w-0 flex-1" },
+                      h(
+                        "p",
+                        { class: "flex flex-wrap items-center gap-2" },
+                        item.section_id ? h("a", { href: `/schedule/sections/${item.section_id}`, class: "font-semibold text-foreground underline-offset-2 hover:text-brand hover:underline" }, item.section_name ?? item.section) : h("span", { class: "font-semibold" }, item.section),
+                        item.grade ? h("span", { class: "badge bg-brand text-white" }, `Grade ${item.grade}`) : null,
+                      ),
+                      h("p", { class: "text-sm" }, item.subject ?? "Activity"),
+                      h("p", { class: "text-small text-muted-foreground" }, item.room ?? "No room (asynchronous)"),
+                    ),
+                    STATUS[item.status] ? h("span", { class: "badge bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100" }, STATUS[item.status]) : null,
+                  ),
+                ),
+              ),
+        );
+      }),
+    );
+  };
+  const search = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input pl-10", placeholder: "Section, subject or room", "aria-label": "Search the classes", oninput: () => { ui.search = search.value; draw(); } }));
+  draw();
+  return h("div", { class: "space-y-3" }, h("div", { class: "relative sm:max-w-sm" }, h("span", { class: "pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-muted-foreground" }, icon("search")), search), list);
 }
 
 /** One teacher: their record and their classes this term. */
@@ -242,13 +300,20 @@ export async function renderDetail(container, { params }) {
         h("div", { class: "grid grid-cols-2 gap-3 lg:grid-cols-4" },
           [["Subjects", `${teacher.assigned} of ${teacher.max_subjects}`], ["Minutes a week", String(schedule.minutes_per_week)], ["Advisory", teacher.advisory ?? "None"], ["Account", teacher.account_email ? "Linked" : "None"]].map(([label, value]) => h("div", { class: "card p-4" }, h("p", { class: "text-small text-muted-foreground" }, label), h("p", { class: "text-lg font-bold text-accent" }, value))),
         ),
-        h("section", { class: "space-y-2" }, h("h2", { class: "font-semibold text-accent" }, `Classes in ${term.name}`), schedule.classes.length === 0 ? h("p", { class: "text-sm text-muted-foreground" }, "No classes this term yet.") : h("ul", { class: "grid gap-3 lg:grid-cols-2" }, schedule.classes.map((/** @type {any} */ item) =>
-          h("li", { class: "card space-y-2 p-4" },
-            h("div", { class: "flex items-start justify-between gap-2" }, item.section_id ? h("a", { href: `/schedule/sections/${item.section_id}`, class: "font-semibold text-brand underline-offset-2 hover:underline" }, item.section) : h("span", { class: "font-semibold" }, item.section), h("span", { class: "text-small text-muted-foreground" }, `${item.minutes_per_week} mins a week`)),
-            h("p", { class: "text-sm" }, item.subject ?? "Activity"),
-            h("ul", { class: "space-y-0.5 text-small text-muted-foreground" }, item.meetings.map((/** @type {any} */ meeting) => h("li", null, `${DAY_NAMES[meeting.day]}, ${timeRange(meeting.start_time, meeting.end_time)}${meeting.room ? ` · ${meeting.room}` : ""}${meeting.status !== "approved" ? ` · ${meeting.status}` : ""}`))),
+        h(
+          "section",
+          { class: "space-y-3" },
+          h(
+            "div",
+            { class: "flex flex-wrap items-end justify-between gap-3" },
+            h("div", null, h("h2", { class: "text-lg font-semibold" }, "Sections & daily schedule"), h("p", { class: "text-small text-muted-foreground" }, `${term.name}: the days this teacher teaches, with the time, section and room of each class.`)),
+            (() => {
+              const sections = [...new Set(schedule.classes.map((/** @type {any} */ item) => item.section))];
+              return sections.length ? h("div", { class: "flex flex-wrap gap-1" }, sections.map((name) => h("span", { class: "badge bg-foreground text-surface" }, name))) : null;
+            })(),
           ),
-        ))),
+          schedule.classes.length === 0 ? h("p", { class: "card p-4 text-sm text-muted-foreground" }, "No classes this term yet.") : teacherDays(schedule.classes),
+        ),
       ),
     );
   } catch (error) {
