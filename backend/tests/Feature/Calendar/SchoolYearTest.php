@@ -39,8 +39,8 @@ function newYear(array $overrides = []): array
         'end_date' => '2028-03-31',
         'term_label' => 'Semester',
         'terms' => [
-            ['name' => 'First Semester', 'start_date' => '2027-06-01', 'end_date' => '2027-09-06'],
-            ['name' => 'Second Semester', 'start_date' => '2027-09-07', 'end_date' => '2027-12-13'],
+            ['name' => 'First Semester', 'start_date' => '2027-06-01', 'end_date' => '2027-10-15'],
+            ['name' => 'Second Semester', 'start_date' => '2027-10-18', 'end_date' => '2028-03-03'],
         ],
         ...$overrides,
     ];
@@ -66,8 +66,8 @@ function addSubject(int $yearId, string $name, ?int $termNo = null): int
 }
 
 const TWO_TERMS = [
-    ['name' => 'First Term', 'start_date' => '2026-06-01', 'end_date' => '2026-09-04'],
-    ['name' => 'Second Term', 'start_date' => '2026-09-07', 'end_date' => '2026-12-11'],
+    ['name' => 'First Term', 'start_date' => '2026-06-01', 'end_date' => '2026-10-16'],
+    ['name' => 'Second Term', 'start_date' => '2026-10-19', 'end_date' => '2027-03-05'],
 ];
 
 it('keeps school years to the Admin', function () {
@@ -148,12 +148,13 @@ it('rejects bad years and term dates', function (array $overrides, string $field
         ['name' => 'First', 'start_date' => '2027-06-01', 'end_date' => '2027-09-06'],
         ['name' => 'Second', 'start_date' => '2027-09-06', 'end_date' => '2027-12-10'],
     ]], 'terms.1.start_date'],
-    'term shorter than 68 school days' => [['terms' => [
+    'terms under 180 class days in all' => [['terms' => [
         ['name' => 'First', 'start_date' => '2027-06-01', 'end_date' => '2027-09-01'],
-    ]], 'terms.0.start_date'],
-    'term longer than 70 school days' => [['terms' => [
-        ['name' => 'First', 'start_date' => '2027-06-01', 'end_date' => '2027-09-08'],
-    ]], 'terms.0.start_date'],
+    ]], 'terms'],
+    'terms over 220 class days in all' => [['end_date' => '2028-05-12', 'terms' => [
+        ['name' => 'First', 'start_date' => '2027-06-01', 'end_date' => '2027-12-24'],
+        ['name' => 'Second', 'start_date' => '2027-12-27', 'end_date' => '2028-05-12'],
+    ]], 'terms'],
     'school year too short for its terms' => [['end_date' => '2027-08-31', 'terms' => [
         ['name' => 'First', 'start_date' => '2027-06-01', 'end_date' => '2027-08-31'],
     ]], 'end_date'],
@@ -333,21 +334,31 @@ it('can save the same year without tripping over its own name and dates', functi
 });
 
 it('adds a term at the end', function () {
-    $this->putJson("/api/school-years/{$this->yearId}", currentYearAsInput($this, TWO_TERMS))->assertOk()->assertJsonPath('data.term_count', 2);
+    // 90 + 90 class days, then a third of 25: still 180 to 220 in all.
+    $two = [
+        ['name' => 'First Term', 'start_date' => '2026-06-01', 'end_date' => '2026-10-02'],
+        ['name' => 'Second Term', 'start_date' => '2026-10-05', 'end_date' => '2027-02-05'],
+    ];
+    $this->putJson("/api/school-years/{$this->yearId}", currentYearAsInput($this, $two))->assertOk()->assertJsonPath('data.term_count', 2);
 
     $this->putJson("/api/school-years/{$this->yearId}", currentYearAsInput($this, [
-        ...TWO_TERMS,
-        ['name' => 'Third', 'start_date' => '2027-01-04', 'end_date' => '2027-04-09'],
+        ...$two,
+        ['name' => 'Third', 'start_date' => '2027-02-08', 'end_date' => '2027-03-12'],
     ]))->assertOk()->assertJsonPath('data.term_count', 3)->assertJsonPath('data.terms.2.term_no', 3);
 });
 
-it('says 4 quarters of 68 to 70 school days do not fit in one school year (Nov 25, 2026)', function () {
+it('counts 180 to 220 class days inside the terms, so a Christmas break is not counted (RA 7797, Dec 1, 2026)', function () {
+    // 225 weekdays from first to last day, but 210 inside the three terms: allowed.
     $this->putJson("/api/school-years/{$this->yearId}", currentYearAsInput($this, [
         ['name' => 'First', 'start_date' => '2026-06-01', 'end_date' => '2026-09-04'],
         ['name' => 'Second', 'start_date' => '2026-09-07', 'end_date' => '2026-12-11'],
         ['name' => 'Third', 'start_date' => '2027-01-04', 'end_date' => '2027-04-09'],
-        ['name' => 'Fourth', 'start_date' => '2027-04-12', 'end_date' => '2027-05-31'],
-    ]))->assertUnprocessable()->assertJsonValidationErrors(['end_date' => 'Too short: this school year has 225 school days, but 4 terms']);
+    ]))->assertOk();
+
+    $this->putJson("/api/school-years/{$this->yearId}", currentYearAsInput($this, [
+        ['name' => 'First', 'start_date' => '2026-06-01', 'end_date' => '2026-12-18'],
+        ['name' => 'Second', 'start_date' => '2026-12-21', 'end_date' => '2027-04-09'],
+    ]))->assertUnprocessable()->assertJsonValidationErrors(['terms' => 'a school year has 180 to 220 (RA 7797)']);
 });
 
 it('blocks removing the active term', function () {

@@ -15,7 +15,8 @@ use Illuminate\Validation\Validator;
 class SaveSchoolYearRequest extends FormRequest
 {
     /** School days (Monday to Friday) a term lasts (team decision, Nov 25, 2026); the web app checks the same. */
-    public const TERM_SCHOOL_DAYS = ['min' => 68, 'max' => 70];
+    /** Class days a school year has (RA 7797), counted Monday to Friday (Dec 1, 2026). */
+    public const YEAR_CLASS_DAYS = ['min' => 180, 'max' => 220];
 
     /**
      * The school days (Monday to Friday) from one date to another, both counted.
@@ -121,17 +122,16 @@ class SaveSchoolYearRequest extends FormRequest
         $latest = \Illuminate\Support\Carbon::parse($this->input('start_date'))->addYear()->subDay()->toDateString();
 
         if ($this->input('end_date') > $latest) {
-            $validator->errors()->add('end_date', 'A school year is one year at most: end it by '.\Illuminate\Support\Carbon::parse($latest)->format('M j, Y').'.');
+            $validator->errors()->add('end_date', 'A school year is one year at most.');
 
             return;
         }
 
-        // Long enough for its terms (Nov 25, 2026): not a few weeks or months only.
-        $count = max(1, count((array) $this->input('terms', [])));
+        // 180 to 220 class days (RA 7797; Dec 1, 2026), counted Monday to Friday.
+        ['min' => $min, 'max' => $max] = self::YEAR_CLASS_DAYS;
         $days = self::schoolDays($this->input('start_date'), $this->input('end_date'));
-        $needed = self::TERM_SCHOOL_DAYS['min'] * $count;
-        if ($days < $needed) {
-            $validator->errors()->add('end_date', "Too short: this school year has {$days} school days, but {$count} ".($count === 1 ? 'term' : 'terms').' of '.self::TERM_SCHOOL_DAYS['min'].' to '.self::TERM_SCHOOL_DAYS['max']." school days need at least {$needed}.");
+        if ($days < $min) {
+            $validator->errors()->add('end_date', "Too short: this school year has {$days} school days; it needs {$min} to {$max} class days (RA 7797).");
         }
     }
 
@@ -161,11 +161,9 @@ class SaveSchoolYearRequest extends FormRequest
         $previousEnd = null;
 
         foreach ($this->input('terms') as $index => $term) {
-            $days = self::schoolDays($term['start_date'], $term['end_date']);
+            // A term has no length of its own (Dec 1, 2026): the school year is split among them.
             $problem = match (true) {
                 $term['end_date'] <= $term['start_date'] => 'must end after it starts',
-                // 68 to 70 school days, Monday to Friday (team decision, Nov 25, 2026).
-                $days < self::TERM_SCHOOL_DAYS['min'] || $days > self::TERM_SCHOOL_DAYS['max'] => "has {$days} school days: a term has ".self::TERM_SCHOOL_DAYS['min'].' to '.self::TERM_SCHOOL_DAYS['max'].' (Monday to Friday)',
                 $term['start_date'] < $this->input('start_date') => 'starts before the school year',
                 $term['end_date'] > $this->input('end_date') => 'ends after the school year',
                 $previousEnd !== null && $term['start_date'] <= $previousEnd => 'must start after the previous one ends',
@@ -179,6 +177,13 @@ class SaveSchoolYearRequest extends FormRequest
             }
 
             $previousEnd = $term['end_date'];
+        }
+
+        // 180 to 220 class days in all (RA 7797, Dec 1, 2026); a break between terms is not counted.
+        ['min' => $min, 'max' => $max] = self::YEAR_CLASS_DAYS;
+        $total = collect($this->input('terms'))->sum(fn (array $term) => self::schoolDays($term['start_date'], $term['end_date']));
+        if ($total < $min || $total > $max) {
+            $validator->errors()->add('terms', "The terms have {$total} class days in all; a school year has {$min} to {$max} (RA 7797).");
         }
     }
 }
