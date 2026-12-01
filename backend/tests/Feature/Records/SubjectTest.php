@@ -81,12 +81,8 @@ it('adds a subject to the school year and writes an audit log', function () {
     expect(DB::table('audit_logs')->where('table_name', 'subjects')->where('action', 'create')->exists())->toBeTrue();
 });
 
-it('refuses Homeroom Guidance on the Subjects page: HGP is set in the Schedule Plotter (Dec 1, 2026)', function () {
-    foreach (['Homeroom Guidance', 'homeroom', 'HGP'] as $name) {
-        $this->postJson("/api/school-years/{$this->yearId}/subjects", subjectBody(['name' => $name]))
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['name' => 'made in the Schedule Plotter']);
-    }
+it('adds Homeroom Guidance (HGP) on the Subjects page, like any subject (Dec 2, 2026)', function () {
+    $this->postJson("/api/school-years/{$this->yearId}/subjects", subjectBody(['name' => 'Homeroom Guidance (HGP)', 'is_priority' => true]))->assertCreated();
 });
 
 describe('grade-level scope', function () {

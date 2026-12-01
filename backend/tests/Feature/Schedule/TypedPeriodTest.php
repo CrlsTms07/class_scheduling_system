@@ -41,14 +41,13 @@ it('starts a bell schedule from the first typed time, and reuses a matching peri
         ->and(TimeSlot::where('day_pattern_id', $pattern->id)->count())->toBe(1);
 });
 
-it('refuses a time that overlaps a period or a break, and says which', function () {
+it('lets a time overlap another class hour of the session, but refuses a break (Dec 2, 2026)', function () {
     $this->actingAs($this->master);
     $this->postJson($this->url, ['days' => [1], 'start_time' => '06:00', 'end_time' => '08:00'])->assertOk();
     $this->postJson($this->url, ['days' => [1], 'start_time' => '10:00', 'end_time' => '10:30', 'is_break' => true, 'label' => 'Recess'])->assertOk();
 
-    $this->postJson($this->url, ['days' => [2], 'start_time' => '07:00', 'end_time' => '09:00'])
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors(['start_time' => 'Period 1 (6:00 AM – 8:00 AM)']);
+    // Another section may keep its own times: 7:00 – 9:00 becomes a class hour of its own.
+    $this->postJson($this->url, ['days' => [2], 'start_time' => '07:00', 'end_time' => '09:00'])->assertOk();
     $this->postJson($this->url, ['days' => [2], 'start_time' => '10:15', 'end_time' => '11:00'])
         ->assertUnprocessable()
         ->assertJsonValidationErrors(['start_time' => 'Recess']);
@@ -97,4 +96,43 @@ it('needs the end time after the start time', function () {
         ->assertJsonValidationErrors('end_time');
 
     expect(DB::table('day_patterns')->where('school_year_id', $this->term->school_year_id)->where('level', 'SHS')->exists())->toBeFalse();
+});
+
+it('gives Junior High Monday to Thursday one set of class hours and Friday its own (Dec 2, 2026)', function () {
+    $grade7 = DB::table('grade_levels')->where('grade', 7)->value('id');
+    DB::table('day_patterns')->where('school_year_id', $this->term->school_year_id)->where('level', 'JHS')->delete();
+    $section = Section::create(['school_year_id' => $this->term->school_year_id, 'grade_level_id' => $grade7, 'name' => 'Split 7', 'shift' => 'AM']);
+    $glc = User::factory()->create()->assignRole('glc');
+    $glc->gradeLevels()->sync([$grade7]);
+    $this->actingAs($glc);
+
+    $week = $this->postJson("/api/terms/{$this->term->id}/sections/{$section->id}/periods", ['days' => [1, 2, 3, 4], 'start_time' => '06:00', 'end_time' => '06:45'])->assertOk();
+    $friday = $this->postJson("/api/terms/{$this->term->id}/sections/{$section->id}/periods", ['days' => [5], 'start_time' => '06:00', 'end_time' => '06:40'])->assertOk();
+
+    $names = DB::table('day_patterns')->where('school_year_id', $this->term->school_year_id)->where('level', 'JHS')->where('shift', 'AM')->orderBy('id')->pluck('name')->all();
+    expect($names)->toBe(['Monday – Thursday', 'Friday'])
+        ->and(count(array_unique($week->json('data.slots'))))->toBe(1)
+        ->and($friday->json('data.slots.5'))->not->toBe($week->json('data.slots.1'));
+});
+
+it('gives Friday of an older Junior High "Monday – Friday" bell schedule its own class hours (Dec 2, 2026)', function () {
+    $grade7 = DB::table('grade_levels')->where('grade', 7)->value('id');
+    DB::table('day_patterns')->where('school_year_id', $this->term->school_year_id)->where('level', 'JHS')->delete();
+    $pattern = DB::table('day_patterns')->insertGetId(['school_year_id' => $this->term->school_year_id, 'level' => 'JHS', 'shift' => 'AM', 'name' => 'Monday – Friday', 'days' => '{1,2,3,4,5}']);
+    DB::table('time_slots')->insert([
+        ['day_pattern_id' => $pattern, 'period_no' => 1, 'start_time' => '06:00', 'end_time' => '06:45', 'is_break' => false],
+        ['day_pattern_id' => $pattern, 'period_no' => null, 'start_time' => '09:45', 'end_time' => '10:05', 'is_break' => true],
+    ]);
+    $section = Section::create(['school_year_id' => $this->term->school_year_id, 'grade_level_id' => $grade7, 'name' => 'Old 7', 'shift' => 'AM']);
+
+    (require database_path('migrations/2026_12_02_110000_split_junior_high_friday.php'))->up();
+
+    $patterns = DB::table('day_patterns')->where('school_year_id', $this->term->school_year_id)->where('level', 'JHS')->orderBy('id')->get();
+    expect($patterns->pluck('name')->all())->toBe(['Monday – Thursday', 'Friday'])
+        ->and(DB::table('time_slots')->where('day_pattern_id', $patterns[1]->id)->pluck('is_break')->all())->toBe([true]);
+
+    // Friday's own times no longer clash with Period 1 of Monday to Thursday.
+    $glc = User::factory()->create()->assignRole('glc');
+    $glc->gradeLevels()->sync([$grade7]);
+    $this->actingAs($glc)->postJson("/api/terms/{$this->term->id}/sections/{$section->id}/periods", ['days' => [5], 'start_time' => '06:00', 'end_time' => '06:40'])->assertOk();
 });

@@ -37,10 +37,6 @@ ALTER TABLE subjects ADD COLUMN learning_mode VARCHAR(5) NOT NULL DEFAULT 'F2F'
     CHECK (learning_mode IN ('F2F', 'ASYNC', 'BOTH'));
 SQL);
 
-        // The fixed HGP times for the school years already there.
-        foreach (DB::table('school_years')->pluck('id') as $yearId) {
-            app(\App\Services\HomeroomTimeService::class)->addDefaults((int) $yearId);
-        }
     }
 
     public function down(): void

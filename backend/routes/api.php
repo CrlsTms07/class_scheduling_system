@@ -8,7 +8,6 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BuildingController;
 use App\Http\Controllers\ClassProgramController;
 use App\Http\Controllers\GuestController;
-use App\Http\Controllers\HomeroomTimeController;
 use App\Http\Controllers\ImportController;
 use App\Http\Controllers\ManagedSectionController;
 use App\Http\Controllers\MyRecordsController;
@@ -94,11 +93,6 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::post('/day-patterns/{dayPattern}/copy', [TimeSlotController::class, 'copyPattern']);
     Route::post('/day-patterns/{dayPattern}/slots', [TimeSlotController::class, 'storeSlot']);
     Route::post('/day-patterns/{dayPattern}/slots/preset', [TimeSlotController::class, 'presetSlots']);
-    // The fixed HGP day and time of each grade (Nov 30, 2026).
-    Route::get('/school-years/{schoolYear}/homeroom-times', [HomeroomTimeController::class, 'index']);
-    Route::post('/school-years/{schoolYear}/homeroom-times', [HomeroomTimeController::class, 'store']);
-    Route::put('/homeroom-times/{homeroomTime}', [HomeroomTimeController::class, 'update'])->whereNumber('homeroomTime');
-    Route::delete('/homeroom-times/{homeroomTime}', [HomeroomTimeController::class, 'destroy'])->whereNumber('homeroomTime');
     Route::put('/time-slots/{timeSlot}', [TimeSlotController::class, 'updateSlot']);
     Route::delete('/time-slots/{timeSlot}', [TimeSlotController::class, 'destroySlot']);
 
@@ -211,8 +205,6 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('/slots/{timeSlot}/activity', [ActivityController::class, 'place']);
         Route::delete('/schedule', [PlotterController::class, 'clearAll']);
         Route::post('/submit', [PlotterController::class, 'submit']);
-        // HGP at its grade's fixed time (Dec 1, 2026).
-        Route::post('/homeroom', [HomeroomTimeController::class, 'place']);
         Route::post('/revise', [PlotterController::class, 'revise']);
         Route::get('/class-program.pdf', [ClassProgramController::class, 'show']);
         Route::get('/class-program.csv', [ReportController::class, 'classProgramCsv']);

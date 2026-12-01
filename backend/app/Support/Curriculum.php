@@ -13,7 +13,7 @@ namespace App\Support;
 class Curriculum
 {
     /**
-     * @return array{sessions: int, minutes: int, async_minutes?: int}|null
+     * @return array{sessions: int, minutes: int, async_minutes?: int, async_group?: string}|null
      */
     public static function targetFor(string $subjectName, string $level): ?array
     {
@@ -54,6 +54,9 @@ class Curriculum
 
         if (array_key_exists('async_minutes', $row)) {
             $target['async_minutes'] = (int) $row['async_minutes'];
+        }
+        if (isset($row['async_group'])) {
+            $target['async_group'] = (string) $row['async_group'];
         }
 
         return $target;

@@ -77,15 +77,14 @@ class FlagService
 
         $loading = SectionSubject::with('subject')->where('term_id', $termId)->where('section_id', $section->id)->get()
             ->first(fn (SectionSubject $item) => $item->subject->isHomeroom());
-        $usual = app(HomeroomTimeService::class)->forGrade($section->school_year_id, $section->grade_level_id);
-        $when = $usual ? ' The usual time is '.ScheduleFormat::dayName($usual['day']).' '.ScheduleFormat::time($usual['start_time']).' – '.ScheduleFormat::time($usual['end_time']).'.' : '';
+        $when = '';
 
         if (! $loading) {
             return [[
                 'key' => 'homeroom_missing:loading',
                 'type' => 'homeroom_missing',
                 'severity' => 'red',
-                'message' => "Senior High sections need Homeroom Guidance (HGP). Add it to the section and place it in step 2 of the Schedule Plotter (tap HGP on the schedule).{$when}",
+                'message' => "Senior High sections need Homeroom Guidance (HGP). Add it in step 2 of the Schedule Plotter: Add Schedule, then choose Homeroom Guidance.{$when}",
             ]];
         }
         if ((clone $entries)->where('section_subject_id', $loading->id)->exists()) {
@@ -182,14 +181,25 @@ class FlagService
 
         $flags = [];
         $loadings = SectionSubject::with('subject')->where('term_id', $termId)->where('section_id', $section->id)->get();
+        // Paired subjects share one asynchronous session: their asynchronous minutes are counted together.
+        $groupAsync = [];
+        $groupNeed = [];
+        foreach ($loadings as $loading) {
+            $group = Curriculum::targetFor($loading->subject->name, 'SHS')['async_group'] ?? null;
+            if ($group !== null) {
+                $groupAsync[$group] = ($groupAsync[$group] ?? 0) + (int) ($placed[$loading->id]->async ?? 0);
+                $groupNeed[$group] = ($groupNeed[$group] ?? 0) + (int) (Curriculum::targetFor($loading->subject->name, 'SHS')['async_minutes'] ?? 0);
+            }
+        }
         foreach ($loadings->sortBy(fn (SectionSubject $loading) => $loading->subject->name) as $loading) {
             if ($loading->subject->isHomeroom()) {
                 continue;
             }
             $target = Curriculum::targetFor($loading->subject->name, 'SHS');
+            $group = $target['async_group'] ?? null;
             $f2f = (int) ($placed[$loading->id]->f2f ?? 0);
-            $async = (int) ($placed[$loading->id]->async ?? 0);
-            $needAsync = (int) ($target['async_minutes'] ?? 0);
+            $async = $group !== null ? $groupAsync[$group] : (int) ($placed[$loading->id]->async ?? 0);
+            $needAsync = $group !== null ? $groupNeed[$group] : (int) ($target['async_minutes'] ?? 0);
             if ($target === null || ($f2f === $target['minutes'] && $async === $needAsync)) {
                 continue;
             }
@@ -223,18 +233,18 @@ class FlagService
         $steps = [];
         if ($f2f < $target['minutes']) {
             $more = (int) ceil(($target['minutes'] - $f2f) / $each);
-            $steps[] = 'place '.($more === 1 ? '1 more face-to-face block' : "{$more} more face-to-face blocks").' (tap the subject, then a lit F2F period)';
+            $steps[] = 'add '.($more === 1 ? '1 more face-to-face block' : "{$more} more face-to-face blocks").' in step 2 (Add Schedule, Session)';
         } elseif ($f2f > $target['minutes']) {
-            $steps[] = 'remove '.$count((int) ceil(($f2f - $target['minutes']) / $each)).' (tap it on the schedule, then Remove from selected days)';
+            $steps[] = 'delete '.$count((int) ceil(($f2f - $target['minutes']) / $each)).' in step 2 (Delete beside the class)';
         }
         if ($async < $needAsync) {
-            $steps[] = 'place it once in the asynchronous session (the Async row)';
+            $steps[] = 'add it once as an asynchronous class in step 2 (Add Schedule, Asynchronous)';
         } elseif ($async > $needAsync) {
-            $steps[] = 'remove its extra class in the asynchronous session';
+            $steps[] = 'delete its extra asynchronous class in step 2';
         }
 
         return "{$subject}: {$blocks} of {$target['sessions']} face-to-face blocks, "
-            .($async >= $needAsync ? 'asynchronous session done' : 'no asynchronous session yet')
+            .($needAsync === 0 ? 'no asynchronous session needed' : ($async >= $needAsync ? 'asynchronous session done' : 'no asynchronous session yet'))
             .'. To fix: '.implode(', then ', $steps).'.';
     }
 

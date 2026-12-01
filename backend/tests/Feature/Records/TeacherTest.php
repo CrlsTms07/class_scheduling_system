@@ -321,3 +321,11 @@ describe('departments of each level (Nov 21, 2026)', function () {
     });
 });
 
+
+it('refuses a teacher who is already on the list, but saves the same teacher again (Dec 2, 2026)', function () {
+    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => ' ana ', 'last_name' => 'REYES']))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['last_name' => 'already on the Teachers list']);
+    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Ana', 'middle_name' => 'Santos', 'last_name' => 'Reyes']))->assertCreated();
+    $this->putJson("/api/terms/{$this->termId}/teachers/{$this->teacherId}", teacherBody(['first_name' => 'Ana', 'last_name' => 'Reyes']))->assertOk();
+});

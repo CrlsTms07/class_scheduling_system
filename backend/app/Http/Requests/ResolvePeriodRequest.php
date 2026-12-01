@@ -30,6 +30,8 @@ class ResolvePeriodRequest extends FormRequest
             'start_time' => ['required', 'date_format:H:i'],
             'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
             'is_break' => ['sometimes', 'boolean'],
+            // The asynchronous session (Senior High): a class time that needs no room (Dec 2, 2026).
+            'is_async' => ['sometimes', 'boolean', 'declined_if:is_break,true'],
             'label' => ['nullable', 'string', 'max:40'],
         ];
     }

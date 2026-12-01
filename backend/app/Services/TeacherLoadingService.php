@@ -115,7 +115,7 @@ class TeacherLoadingService
      * What "Add subject" offers this section: subjects of the year that are offered now and not
      * listed yet (one form: subject, section, teacher, as the beneficiary explained).
      *
-     * @return array<int, array{id: int, name: string, code: string|null}>
+     * @return array<int, array{id: int, name: string, code: string|null, is_priority: bool}>
      */
     private function addable(SchoolTerm $term, Section $section): array
     {
@@ -129,8 +129,8 @@ class TeacherLoadingService
             ->whereNotIn('id', $listed)
             ->where(fn ($query) => $this->offeredTo($query, $term, $section))
             ->orderBy('name')
-            ->get(['id', 'name', 'code'])
-            ->map(fn (Subject $subject) => ['id' => $subject->id, 'name' => $subject->name, 'code' => $subject->code])
+            ->get(['id', 'name', 'code', 'is_priority'])
+            ->map(fn (Subject $subject) => ['id' => $subject->id, 'name' => $subject->name, 'code' => $subject->code, 'is_priority' => (bool) $subject->is_priority])
             ->all();
     }
 

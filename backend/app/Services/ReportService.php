@@ -116,9 +116,11 @@ class ReportService
             ->get()
             ->map(function (DayPattern $pattern) use ($entries) {
                 $rows = $pattern->timeSlots->map(function ($slot) use ($pattern, $entries) {
-                    // A class belongs to the period it starts in (Homeroom may take only part of it).
                     $slotEntries = $entries->filter(fn (ScheduleEntry $entry) => in_array($entry->day_of_week, $pattern->day_numbers)
-                        && $entry->start_time >= $slot->start_time && $entry->start_time < $slot->end_time);
+                        && $this->ownerOf($pattern->timeSlots, $entry)?->id === $slot->id);
+                    if ($slotEntries->isEmpty() && $this->isShadowed($pattern->timeSlots, $slot)) {
+                        return null;
+                    }
 
                     return [
                         'time' => $this->printedTime($slot->start_time).' – '.$this->printedTime($slot->end_time),
@@ -129,7 +131,7 @@ class ReportService
                             : $slotEntries->map(fn ($entry) => $entry->subjectName())->filter()->unique()->implode(' / '),
                         'teacher' => $slotEntries->map(fn ($entry) => $entry->teacher?->printedName())->filter()->unique()->implode(' / '),
                     ];
-                })->values();
+                })->filter()->values();
 
                 $totalMinutes = $rows->sum('minutes');
 
@@ -203,6 +205,7 @@ class ReportService
             $breaks = [];
             $days = [];
             $isAsync = false;
+            $standsAlone = false;
 
             foreach ([1, 2, 3, 4, 5] as $day) {
                 $daySlot = ($patternOf[$day] ?? null)?->timeSlots
@@ -210,6 +213,7 @@ class ReportService
 
                 if ($daySlot) {
                     $days[] = $day;
+                    $standsAlone = $standsAlone || ! $this->isShadowed($patternOf[$day]->timeSlots, $daySlot);
                 }
 
                 if ($daySlot?->is_break) {
@@ -220,12 +224,9 @@ class ReportService
                     $isAsync = true;
                 }
 
-                // Inside this day's own period: two bell schedules can start a period at the same
-                // time, and Homeroom may take only the first or the last minutes of it.
+                // The class of this day's own class hour (class hours of a session may overlap).
                 $entry = $daySlot ? $entries->first(fn (ScheduleEntry $item) => $item->day_of_week === $day
-                    && $item->start_time >= $daySlot->start_time
-                    && $item->start_time < $daySlot->end_time
-                    && $item->end_time <= $daySlot->end_time) : null;
+                    && $this->ownerOf($patternOf[$day]->timeSlots, $item)?->id === $daySlot->id) : null;
 
                 $cells[$day] = $entry ? [
                     'subject' => $entry->subjectName(),
@@ -239,6 +240,7 @@ class ReportService
             $wasAsync = $isAsync;
 
             return [
+                'stands_alone' => $standsAlone,
                 'is_async' => $isAsync,
                 'async_banner' => $startsAsync,
                 'start_time' => $slot->start_time,
@@ -251,7 +253,11 @@ class ReportService
                 // The same break on all five days prints as one wide row.
                 'wide_break' => count($breaks) === 5 && count(array_unique($breaks)) === 1 ? reset($breaks) : null,
             ];
-        })->all();
+        })
+            // A free class hour prints, unless it overlaps another one of its bell schedule (another section's time).
+            ->filter(fn ($row) => $row['stands_alone'] || $row['breaks'] !== [] || array_filter($row['cells']) !== [])
+            ->map(fn ($row) => \Illuminate\Support\Arr::except($row, 'stands_alone'))
+            ->values()->all();
 
         $totals = [];
         foreach ([1, 2, 3, 4, 5] as $day) {
@@ -282,6 +288,25 @@ class ReportService
     /**
      * The official form prints times without AM or PM, such as "12:50 – 2:10".
      */
+    /**
+     * The class hour a class belongs to: the one starting when it starts, or else the one it starts in
+     * (Homeroom may take only the first minutes of a longer period).
+     */
+    private function ownerOf(Collection $slots, ScheduleEntry $entry): ?object
+    {
+        $classHours = $slots->where('is_break', false);
+
+        return $classHours->first(fn ($slot) => $slot->start_time === $entry->start_time)
+            ?? $classHours->first(fn ($slot) => $entry->start_time >= $slot->start_time && $entry->start_time < $slot->end_time);
+    }
+
+    /** A class hour that overlaps another class hour of its bell schedule (another section's own time). */
+    private function isShadowed(Collection $slots, object $slot): bool
+    {
+        return ! $slot->is_break && $slots->contains(fn ($other) => ! $other->is_break && $other->id !== $slot->id
+            && $other->start_time < $slot->end_time && $other->end_time > $slot->start_time);
+    }
+
     private function printedTime(string $time): string
     {
         return date('g:i', strtotime($time));

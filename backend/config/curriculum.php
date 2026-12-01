@@ -31,9 +31,12 @@ return [
     ],
 
     'SHS' => [
-        // Paired subjects: one F2F block each, sharing the asynchronous time.
-        ['names' => ['Effective Communication'], 'sessions' => 1, 'minutes' => 120, 'async_minutes' => 45],
-        ['names' => ['Mabisang Komunikasyon'], 'sessions' => 1, 'minutes' => 120, 'async_minutes' => 45],
+        // Paired subjects: one F2F block each, sharing one asynchronous session (the same "async_group"):
+        // one class of either in it counts for both, as on the official class program (Dec 2, 2026).
+        ['names' => ['Effective Communication'], 'sessions' => 1, 'minutes' => 120, 'async_minutes' => 45, 'async_group' => 'komunikasyon'],
+        ['names' => ['Mabisang Komunikasyon'], 'sessions' => 1, 'minutes' => 120, 'async_minutes' => 45, 'async_group' => 'komunikasyon'],
+        // 4 F2F blocks a week and no asynchronous session, as on the official class program (Dec 2, 2026).
+        ['names' => ['Social Science in Theory and Practice'], 'sessions' => 4, 'minutes' => 480, 'async_minutes' => 0],
         // Homeroom Guidance: once a week, no asynchronous session; minutes from config/school.php.
         ['names' => ['Homeroom Guidance', 'Homeroom Guidance Program', 'HGP', 'Homeroom'], 'sessions' => 1, 'minutes' => null, 'async_minutes' => 0],
     ],

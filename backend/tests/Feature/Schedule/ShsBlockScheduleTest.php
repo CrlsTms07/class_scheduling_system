@@ -125,7 +125,7 @@ describe('the weekly minutes of a Senior High subject', function () {
 
         $flag = blockFlag($this);
         expect($flag['severity'])->toBe('amber')
-            ->and($flag['message'])->toBe('General Mathematics Block: 1 of 2 face-to-face blocks, no asynchronous session yet. To fix: place 1 more face-to-face block (tap the subject, then a lit F2F period), then place it once in the asynchronous session (the Async row).');
+            ->and($flag['message'])->toBe('General Mathematics Block: 1 of 2 face-to-face blocks, no asynchronous session yet. To fix: add 1 more face-to-face block in step 2 (Add Schedule, Session), then add it once as an asynchronous class in step 2 (Add Schedule, Asynchronous).');
     });
 
     it('is satisfied by 2 blocks on 2 days and the asynchronous session, and shows them apart', function () {
@@ -191,6 +191,33 @@ describe('the weekly minutes of a Senior High subject', function () {
         expect($entry->day_of_week)->toBe(2)
             ->and(substr($entry->start_time, 0, 5))->toBe('07:00')
             ->and(substr($entry->end_time, 0, 5))->toBe('08:00');
+    });
+
+    it('follows the official class program: paired subjects share one asynchronous class, Social Science has 4 blocks (Dec 2, 2026)', function () {
+        $slots = [];
+        foreach ([['08:00', '10:00'], ['10:20', '12:20']] as [$from, $to]) {
+            $slots[] = DB::table('time_slots')->insertGetId(['day_pattern_id' => DB::table('time_slots')->where('id', $this->blockA)->value('day_pattern_id'), 'period_no' => count($slots) + 3, 'start_time' => $from, 'end_time' => $to]);
+        }
+        $teacher = DB::table('teachers')->insertGetId(['first_name' => 'Nora', 'last_name' => 'Dime']);
+        $loadingOf = fn (string $name) => SectionSubject::create(['term_id' => $this->term->id, 'section_id' => $this->section->id, 'teacher_id' => $teacher,
+            'subject_id' => DB::table('subjects')->where('school_year_id', $this->yearId)->where('name', $name)->value('id')
+                ?? DB::table('subjects')->insertGetId(['school_year_id' => $this->yearId, 'level' => 'SHS', 'name' => $name])]);
+        $place = fn (SectionSubject $loading, int $slotId, int $day) => $this->putJson("/api/terms/{$this->term->id}/sections/{$this->section->id}/slots/{$slotId}", [
+            'section_subject_id' => $loading->id, 'room_id' => $this->room, 'days' => [$day],
+        ])->assertOk();
+
+        $english = $loadingOf('Effective Communication');
+        $filipino = $loadingOf('Mabisang Komunikasyon');
+        $social = $loadingOf('Social Science in Theory and Practice');
+        $place($english, $slots[1], 4);
+        $place($filipino, $slots[1], 3);
+        $place($english, $this->async, 2);
+        foreach ([[$slots[0], 2], [$slots[0], 4], [$slots[1], 1], [$slots[1], 5]] as [$slotId, $day]) {
+            $place($social, $slotId, $day);
+        }
+
+        $flags = collect($this->getJson("/api/terms/{$this->term->id}/sections/{$this->section->id}/plotter")->json('data.flags'))->where('type', 'shs_blocks');
+        expect($flags->pluck('section_subject_id')->all())->toBe([$this->loading->id]);
     });
 });
 
