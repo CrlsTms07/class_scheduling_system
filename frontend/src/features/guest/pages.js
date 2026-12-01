@@ -5,7 +5,7 @@
  * a shareable link and a QR code. Student names are never searched or shown (privacy of minors).
  */
 import QRCode from "qrcode";
-import { h, replace } from "@/lib/dom.js";
+import { h, replace, onSearch } from "@/lib/dom.js";
 import { icon } from "@/components/icons.js";
 import { downloadButtons } from "@/components/download-buttons.js";
 import { skeletonList } from "@/components/loading.js";
@@ -142,7 +142,7 @@ export async function renderGuestIndex(container) {
   const ui = { search: "", browse: false, level: /** @type {"" | "JHS" | "SHS"} */ (""), grade: /** @type {number | null} */ (null) };
   const results = h("div", { class: "space-y-4" });
   const searchId = "guest-search";
-  const searchInput = /** @type {HTMLInputElement} */ (h("input", { id: searchId, type: "search", class: "input min-h-14 rounded-xl border-0 pl-12 text-base shadow-lg", placeholder: "Section or adviser name", "aria-label": "Search a section or adviser", oninput: () => { ui.search = searchInput.value; draw(); } }));
+  const searchInput = /** @type {HTMLInputElement} */ (h("input", { id: searchId, type: "search", class: "input min-h-14 rounded-xl border-0 pl-12 text-base shadow-lg", placeholder: "Section or adviser name", "aria-label": "Search a section or adviser", oninput: onSearch((value) => { ui.search = value; draw(); }) }));
 
   replace(
     hero,

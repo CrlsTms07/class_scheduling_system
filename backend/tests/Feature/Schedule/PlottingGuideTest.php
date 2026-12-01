@@ -41,7 +41,7 @@ it('matches a subject to its MATATAG target by name, ignoring case and dashes', 
         ->and(Curriculum::targetFor('Robotics', 'JHS'))->toBeNull()
         // Senior High: every subject has a target, 2 x 120 face-to-face plus 90 asynchronous by default.
         ->and(Curriculum::targetFor('General Mathematics', 'SHS'))->toBe(['sessions' => 2, 'minutes' => 240, 'async_minutes' => 90])
-        ->and(Curriculum::targetFor('Effective Communication', 'SHS'))->toBe(['sessions' => 1, 'minutes' => 120, 'async_minutes' => 45])
+        ->and(Curriculum::targetFor('Effective Communication', 'SHS'))->toBe(['sessions' => 1, 'minutes' => 120, 'async_minutes' => 45, 'async_group' => 'komunikasyon'])
         // "AP" must not match a name that only starts with the letters.
         ->and(Curriculum::targetFor('Applied Economics', 'JHS'))->toBeNull();
 });

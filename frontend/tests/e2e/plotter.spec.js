@@ -1,10 +1,11 @@
 // @ts-check
 /**
  * Key flows of the new app (demo data from `php artisan migrate:fresh --seed`):
- * sign in, place a class by tapping, a conflict that explains itself, submit for approval,
+ * sign in, add a class in step 2, a conflict that explains itself, submit from step 3,
  * and the section page at phone, phone-landscape and laptop sizes.
  */
 import { expect, test } from "@playwright/test";
+import { addClass, submitFromTimetable } from "./plotter-helpers.js";
 
 const PASSWORD = "Password123!";
 const SECTION_A = process.env.E2E_SECTION_A;
@@ -20,18 +21,6 @@ async function signIn(page, email = "glc@deped.gov.ph") {
   await expect(page).toHaveURL(/\/dashboard/);
 }
 
-/**
- * Picks an option in a searchable select by typing.
- * @param {import("@playwright/test").Page} page
- * @param {string} label
- * @param {string} text
- */
-async function choose(page, label, text) {
-  await page.getByRole("dialog").getByLabel(label, { exact: true }).click();
-  await page.getByLabel(`Search ${label.toLowerCase()}`).fill(text);
-  await page.getByRole("option", { name: new RegExp(text) }).first().click();
-}
-
 test.describe.configure({ mode: "serial" });
 
 test("signs in and shows the term being worked on", async ({ page }) => {
@@ -40,60 +29,27 @@ test("signs in and shows the term being worked on", async ({ page }) => {
   await expect(page.getByRole("navigation", { name: "Main menu" }).getByRole("link", { name: "Schedule Plotter" })).toBeVisible();
 });
 
-test("places a class by tapping a subject, then a lit period", async ({ page }) => {
+test("adds a class in step 2: a class hour of the session, the subject and its teacher (Dec 2, 2026)", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await signIn(page);
-  await page.goto(`/plotter/sections/${SECTION_A}/subjects`);
-  await expect(page.getByRole("heading", { level: 1, name: "Grade 7 – Sample A" })).toBeVisible();
-
-  await page.getByRole("button", { name: /Homeroom Guidance/ }).first().click();
-  await expect(page.getByRole("status").filter({ hasText: "Placing Homeroom Guidance" })).toBeVisible();
-  // Junior High Homeroom is at most 40 minutes (Nov 22, 2026): only the 40-minute Friday periods fit.
-  const lit = page.getByRole("button", { name: /^Add class on Friday/ }).filter({ hasText: "Place here" });
-  await expect(lit.first()).toBeVisible();
-
-  await lit.first().click();
-  await expect(page.getByText(/Homeroom Guidance was placed/)).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Homeroom Guidance, Friday/ }).first()).toBeVisible();
+  await addClass(page, { sectionId: SECTION_A, day: "Friday", time: "6:30 AM – 7:10 AM", subject: "Homeroom Guidance" });
+  await expect(page.getByText(/^Homeroom Guidance was added on Friday/)).toBeVisible();
+  await expect(page.getByRole("region", { name: "Friday" }).getByText("Homeroom Guidance", { exact: true })).toBeVisible();
 });
 
-test("offers only free periods, and explains a conflict with the same teacher", async ({ page }) => {
+test("refuses a class whose teacher is already teaching then, and says so in the dialog", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await signIn(page);
-  await page.goto(`/plotter/sections/${SECTION_B}/subjects`);
-  await expect(page.getByRole("heading", { level: 1, name: "Grade 7 – Sample B" })).toBeVisible();
-
-  // The period Sample A just took for Homeroom (same teacher) is not offered for Friday.
-  await page.getByRole("button", { name: /^Add class on Friday at 6:30 AM/ }).first().click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading", { name: /Add class · Friday/ })).toBeVisible();
-  await choose(page, "Subject", "Homeroom Guidance");
-  await expect(dialog.getByText(/Friday: .* is teaching/)).toBeVisible();
-
-  // That period shows as a Full block with the reason, before anything is saved; it cannot be chosen.
-  const full = dialog.getByRole("radio", { name: /^6:30 AM – 7:10 AM/ });
-  await expect(full).toHaveAttribute("aria-disabled", "true");
-  await expect(full).toContainText("Full");
-  // aria-disabled: Playwright will not click it unless forced, but a person can, and is told why.
-  await full.click({ force: true });
-  await expect(dialog.getByText(/6:30 AM – 7:10 AM cannot be used: .* is teaching .*Sample A/)).toBeVisible();
+  // The same Homeroom teacher, at the time Sample A just took.
+  const dialog = await addClass(page, { sectionId: SECTION_B, day: "Friday", time: "6:30 AM – 7:10 AM", subject: "Homeroom Guidance" });
+  await expect(dialog.getByText("This cannot be saved: it conflicts.")).toBeVisible();
+  await expect(dialog.getByText(/is teaching .*Sample A/)).toBeVisible();
 });
 
-test("submits for approval after checking each flag", async ({ page }) => {
+test("submits for approval from the timetable (step 3), after a question", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await signIn(page);
-  await page.goto(`/schedule/sections/${SECTION_A}`);
-  await page.getByRole("button", { name: "Submit for approval" }).click();
-
-  const dialog = page.getByRole("dialog");
-  const boxes = dialog.getByRole("checkbox");
-  const submit = dialog.getByRole("button", { name: "Submit for approval" });
-  if ((await boxes.count()) > 0) {
-    await expect(submit).toBeDisabled();
-    for (const box of await boxes.all()) await box.check();
-  }
-  await submit.click();
-  await expect(page.getByText(/was sent to the Admin for approval/)).toBeVisible();
+  await submitFromTimetable(page, SECTION_A);
   await expect(page.getByText("Pending approval").first()).toBeVisible();
 });
 
@@ -102,8 +58,8 @@ for (const [width, height] of [[360, 640], [844, 390], [1366, 768]]) {
     await page.setViewportSize({ width, height });
     await signIn(page);
     // Step 2 of the Schedule Plotter, the busiest page of the section.
-    await page.goto(`/plotter/sections/${SECTION_B}/subjects`);
-    await expect(page.getByRole("heading", { level: 1, name: "Grade 7 – Sample B" })).toBeVisible();
+    await page.goto(`/plotter/sections/${SECTION_B}/schedule`);
+    await expect(page.getByRole("heading", { level: 1, name: /Grade 7 – Sample B/ })).toBeVisible();
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(1);

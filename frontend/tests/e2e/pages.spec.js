@@ -124,19 +124,13 @@ test("adds a building with a room, a subject, a section and a teacher, then its 
   await page.getByRole("dialog", { name: "Add a section" }).getByRole("button", { name: "Add section" }).click();
   await expect(page.getByText("Diligence E2E was added.")).toBeVisible();
 
-  // Class hours are set in step 2 of the Schedule Plotter (Nov 29, 2026: the Class Hours page was
-  // removed): a preset makes the periods and one BREAK, with a preview (Nov 26, 2026).
+  // Step 1 of the Schedule Plotter (Dec 2, 2026): the section is ticked for its classroom.
   await page.goto("/plotter");
-  await page.getByRole("button", { name: "Add schedule: Grade 8 – Diligence E2E" }).click();
-  const hours = page.getByRole("region", { name: "Class hours" });
-  await expect(hours).toContainText("Junior High · PM Session has no periods yet");
-  await hours.getByRole("button", { name: "Use a preset" }).click();
-  await expect(page.getByRole("dialog").getByRole("spinbutton", { name: /^Minutes between periods/ })).toHaveCount(0);
-  await expect(page.getByRole("dialog").getByRole("spinbutton", { name: /^Lunch minutes/ })).toHaveCount(0);
-  await expect(page.getByRole("dialog").getByRole("list", { name: "Preview of the day" })).toBeVisible();
-  await expect(page.getByRole("dialog").getByText(/^\d+ minutes of classes, inside the PM Session/)).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "Make the rows" }).click();
-  await expect(page.getByText(/^Monday – Friday now has \d+ periods and a BREAK/)).toBeVisible();
+  await page.getByRole("tablist", { name: "Building" }).getByRole("tab", { name: "Annex E2E" }).click();
+  await page.getByRole("link", { name: "Add sections to room 301" }).click();
+  await page.getByText("Diligence E2E", { exact: true }).click();
+  await page.getByRole("button", { name: /^Add Section/ }).click();
+  await expect(page.getByText("Room 301 now has 1 section.")).toBeVisible();
 });
 
 test("a new sign-up is activated by the Admin", async ({ page }) => {

@@ -158,10 +158,11 @@ npm run test:e2e                  # Playwright; only against a throwaway databas
 - **Nov 30, 2026 (see `docs/client-notes.md`):** fixed HGP times per grade (`homeroom_times`, `HomeroomTimeService`,
   `/school-years/{id}/homeroom-times`), Grades 7/9 AM and 8/10 PM, no room on the section form, subjects with a mode
   of learning, Rooms & Buildings department buttons, and `replace()` in `lib/dom.js` keeping a typed-in field focused.
-- **Schedule Plotter in three steps (team decisions, Nov 29, 2026, see `docs/client-notes.md`):** `/plotter` (1 section,
-  2 subjects and class hours, 3 teachers; `features/schedule/plotter/sections-step.js`, `steps.js`, `class-hours.js`); the
-  Schedule only shows; Teacher Loading and Class Hours pages removed; subjects may have no teacher until step 3
-  (`no_teacher` flag); loads on the Teachers list; searches on every setup page.
+- **Schedule Plotter (redone Dec 2, 2026, see `docs/client-notes.md`):** `/plotter` step 1 classrooms
+  (`rooms-step.js`, room page `/plotter/rooms/:id` ticking sections), step 2 the week by day with Add Schedule
+  (Session, Break Time, Senior High Asynchronous; `day-step.js`, `POST .../periods` with `is_async`), step 3 the
+  timetable and Submit (`page.js` `renderStepThree`). The Schedule only shows; Teacher Loading, Class Hours, presets
+  and HGP times were removed (HGP is a subject again); loads on the Teachers list; searches on every setup page.
 - **Back-end:** migrations, seeders, auth, plotter, approvals and JHS Class Program PDF are done.
 - **Deployment:** Render (one Docker service for Laravel and the web app) with a Supabase database (Neon as a
   fallback). Steps, including

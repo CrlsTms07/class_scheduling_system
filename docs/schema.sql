@@ -111,8 +111,9 @@ CREATE TABLE time_slots (
     is_break        BOOLEAN NOT NULL DEFAULT false,
     is_async        BOOLEAN NOT NULL DEFAULT false,  -- SHS asynchronous session: classes need no room
     CHECK (is_break OR period_no IS NOT NULL),
-    CHECK (NOT (is_async AND is_break)),
-    EXCLUDE USING gist (day_pattern_id WITH =, timerange(start_time, end_time) WITH &&)
+    CHECK (NOT (is_async AND is_break))
+    -- No overlap rule since Dec 2, 2026: sections of a session may keep their own class hours;
+    -- clashes are blocked on schedule_entries, and a time on a BREAK is refused by the app.
 );
 
 -- ---------------------------------------------------------------------
@@ -247,16 +248,7 @@ CREATE TABLE sections (
     UNIQUE (school_year_id, adviser_id)                                  -- 1 advisory per year
 );
 
--- The fixed HGP day and time of each grade (Nov 30, 2026); defaults in config('school.homeroom_times').
-CREATE TABLE homeroom_times (
-    id              SERIAL PRIMARY KEY,
-    school_year_id  INT NOT NULL REFERENCES school_years(id) ON DELETE CASCADE,
-    grade_level_id  SMALLINT NOT NULL REFERENCES grade_levels(id) ON DELETE RESTRICT,
-    day_of_week     SMALLINT NOT NULL CHECK (day_of_week BETWEEN 1 AND 5),
-    start_time      TIME NOT NULL,
-    end_time        TIME NOT NULL CHECK (end_time > start_time),
-    UNIQUE (school_year_id, grade_level_id)
-);
+-- (homeroom_times, Nov 30, 2026, was removed on Dec 2, 2026: HGP is a subject placed in step 2.)
 
 -- Teacher loading: who teaches which subject to which section, per term
 CREATE TABLE section_subjects (

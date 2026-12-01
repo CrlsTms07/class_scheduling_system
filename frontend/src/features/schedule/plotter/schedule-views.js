@@ -7,7 +7,7 @@
 import { h } from "@/lib/dom.js";
 import { icon } from "@/components/icons.js";
 import { readSetting, saveSetting } from "@/lib/storage.js";
-import { ACTIVITY_COLOR, DAY_NAMES, entryAt, hasSubject, homeroomMarker, isActivity, isLocked, slotTimeLabel, subjectColor } from "@/lib/schedule.js";
+import { ACTIVITY_COLOR, DAY_NAMES, entryAt, hasSubject, isActivity, isLocked, slotTimeLabel, subjectColor } from "@/lib/schedule.js";
 import { formatTime } from "@/lib/time.js";
 
 /**
@@ -21,7 +21,6 @@ import { formatTime } from "@/lib/time.js";
  * @property {boolean} canEdit
  * @property {Set<string>} fitting  "slotId:day" places that fit the subject being placed
  * @property {(slot: TimeSlot, day: number, loadingId?: number) => void} onTap  loadingId: a subject to start with (HGP)
- * @property {(slot: TimeSlot, day: number, marker: { start: string, end: string }) => void} [onHomeroom]  "Add HGP" with its teacher
  */
 
 const VIEW_KEY = "plotter-view";
@@ -43,7 +42,7 @@ export function saveView(view) {
  * @param {number} day
  * @param {{ compact?: boolean }} [options]
  */
-function periodCell({ plotter, isColored, canEdit, fitting, onTap, onHomeroom }, slot, day, { compact = false } = {}) {
+function periodCell({ plotter, isColored, canEdit, fitting, onTap }, slot, day, { compact = false } = {}) {
   if (slot.is_break) {
     return h(
       "div",
@@ -54,31 +53,10 @@ function periodCell({ plotter, isColored, canEdit, fitting, onTap, onHomeroom },
     );
   }
 
-  const entry = entryAt(plotter.entries, day, slot);
+  const entry = entryAt(plotter.entries, day, slot, plotter.patterns.find(({ days }) => days.includes(day))?.slots);
   const isTaken = hasSubject(entry);
   const isFit = fitting.has(`${slot.id}:${day}`);
 
-  // Senior High: the usual HGP time of Class Hours shows in its period until HGP is placed
-  // (Nov 26, 2026). A tap places it: when the section has HGP, the class form opens with it chosen;
-  // otherwise "Add HGP" gives it to the section and places it (its teacher comes in step 3).
-  const marker = isFit ? null : homeroomMarker(plotter, slot, day);
-  if (marker) {
-    const time = slotTimeLabel({ ...slot, start_time: marker.start, end_time: marker.end });
-    return h(
-      "button",
-      {
-        type: "button",
-        "aria-label": `HGP, usual time ${DAY_NAMES[day]} ${time}: ${marker.loading ? "place Homeroom Guidance here" : "add Homeroom Guidance and place it"}`,
-        disabled: !canEdit,
-        "data-drop": `${slot.id}:${day}`,
-        class: "relative flex min-h-14 w-full flex-col items-start justify-center gap-0.5 rounded-lg border border-dashed border-violet-300 bg-violet-50 px-3 py-2 text-left text-sm text-violet-900 transition hover:border-violet-400 hover:bg-violet-100 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-100",
-        onclick: () => (marker.loading || !onHomeroom ? onTap(slot, day, marker.loading?.id) : onHomeroom(slot, day, marker)),
-      },
-      h("span", { class: "flex items-center gap-1.5 font-semibold" }, icon("users", "size-4 shrink-0"), "HGP"),
-      h("span", { class: "text-small tabular-nums opacity-90" }, time),
-      h("span", { class: "flex items-center gap-1 text-small font-medium" }, icon("plus", "size-4 shrink-0"), marker.loading ? "Place HGP" : "Add HGP"),
-    );
-  }
   const locked = entry ? isLocked(entry) : false;
   const color = isActivity(entry) ? ACTIVITY_COLOR : subjectColor(entry?.section_subject_id ?? null, isColored);
   const label = isTaken ? `${entry?.subject}, ${DAY_NAMES[day]} ${slotTimeLabel(slot)}` : `Add class on ${DAY_NAMES[day]} at ${slotTimeLabel(slot)}`;

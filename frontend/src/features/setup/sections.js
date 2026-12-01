@@ -6,7 +6,7 @@
  */
 import { SHIFT_LABELS, defaultShift, sessionChoices } from "@/lib/shifts.js";
 import { session } from "@/state/session.js";
-import { h, replace } from "@/lib/dom.js";
+import { h, replace, onSearch } from "@/lib/dom.js";
 import { icon } from "@/components/icons.js";
 import { dataList, editButton } from "@/components/data-list.js";
 import { openFormDialog } from "@/components/form-dialog.js";
@@ -93,7 +93,7 @@ export async function render(container, { query }) {
     });
   };
 
-  const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input", placeholder: "Section, adviser or room", "aria-label": "Search sections", oninput: () => { ui.search = searchInput.value; draw(); } }));
+  const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input", placeholder: "Section, adviser or room", "aria-label": "Search sections", oninput: onSearch((value) => { ui.search = value; draw(); }) }));
 
   // Senior High tracks are chosen on sections, so they are managed here (Nov 25, 2026).
   const editTracks = () =>

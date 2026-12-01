@@ -15,7 +15,8 @@ use Illuminate\Validation\ValidationException;
  * Typed times, for building a schedule by hand from the start. A time that matches a period of
  * the section's bell schedule uses that period. A new time becomes a new period (or break) of the
  * bell schedule, so the conflict rules and the Class Program keep working the same way.
- * A day with no bell schedule yet gets one. A time that overlaps another period or a break is refused.
+ * A day with no bell schedule yet gets one. A time that overlaps a break is refused; class hours of the
+ * session may overlap, since each section keeps its own times (Dec 2, 2026).
  */
 class PeriodService
 {
@@ -27,7 +28,7 @@ class PeriodService
      * @param  array<int, int>  $days
      * @return array<int, int> the time slot used on each day
      */
-    public function resolve(Section $section, array $days, string $start, string $end, bool $isBreak, ?string $label, User $user): array
+    public function resolve(Section $section, array $days, string $start, string $end, bool $isBreak, ?string $label, User $user, bool $isAsync = false): array
     {
         $start = substr($start, 0, 5);
         $end = substr($end, 0, 5);
@@ -43,19 +44,19 @@ class PeriodService
             throw ValidationException::withMessages([str_contains($problem, 'start at') ? 'start_time' : 'end_time' => $problem]);
         }
         // Senior High AM: a typed class time ends by 12:20 PM, before the BREAK (Nov 25, 2026).
-        $faceToFace = $isBreak ? null : \App\Support\ShiftHours::faceToFaceProblem($section->gradeLevel->level, (string) $section->shift, $end);
+        $faceToFace = $isBreak || $isAsync ? null : \App\Support\ShiftHours::faceToFaceProblem($section->gradeLevel->level, (string) $section->shift, $end);
         if ($faceToFace !== null) {
             throw ValidationException::withMessages(['end_time' => $faceToFace]);
         }
 
-        return DB::transaction(function () use ($section, $days, $start, $end, $isBreak, $label, $user) {
+        return DB::transaction(function () use ($section, $days, $start, $end, $isBreak, $label, $user, $isAsync) {
             $section->loadMissing('gradeLevel');
             $this->coverDays($section, $days, $user);
 
             $used = [];
             foreach ($days as $day) {
                 $pattern = $this->patternsOf($section)->first(fn (DayPattern $item) => in_array((int) $day, $item->day_numbers, true));
-                $used[(int) $day] = $this->slotIn($pattern, $start, $end, $isBreak, $label, $user)->id;
+                $used[(int) $day] = $this->slotIn($pattern, $start, $end, $isBreak, $label, $user, $isAsync)->id;
             }
 
             return $used;
@@ -67,7 +68,7 @@ class PeriodService
     {
         $patterns = $this->patternsOf($section);
         $covered = $patterns->flatMap(fn (DayPattern $pattern) => $pattern->day_numbers)->all();
-        // With no bell schedule at all, start with the whole week, like most schools.
+        // With no bell schedule at all, cover the whole week.
         $missing = $patterns->isEmpty() ? [1, 2, 3, 4, 5] : array_values(array_diff(array_map('intval', $days), $covered));
 
         if ($missing === []) {
@@ -75,34 +76,43 @@ class PeriodService
         }
 
         sort($missing);
-        $this->slots->createPattern(SchoolYear::findOrFail($section->school_year_id), [
-            'level' => $section->gradeLevel->level,
-            'shift' => $section->shift,
-            'name' => $this->nameOf($missing),
-            'days' => $missing,
-        ], $user);
+        // Junior High Fridays have their own class hours; Monday to Thursday share one (Dec 2, 2026).
+        $groups = $section->gradeLevel->level === 'JHS'
+            ? [array_values(array_filter($missing, fn ($day) => $day <= 4)), array_values(array_filter($missing, fn ($day) => $day === 5))]
+            : [$missing];
+        foreach (array_filter($groups) as $group) {
+            $this->slots->createPattern(SchoolYear::findOrFail($section->school_year_id), [
+                'level' => $section->gradeLevel->level,
+                'shift' => $section->shift,
+                'name' => $this->nameOf($group),
+                'days' => $group,
+            ], $user);
+        }
     }
 
-    private function slotIn(DayPattern $pattern, string $start, string $end, bool $isBreak, ?string $label, User $user): TimeSlot
+    private function slotIn(DayPattern $pattern, string $start, string $end, bool $isBreak, ?string $label, User $user, bool $isAsync = false): TimeSlot
     {
         $same = $pattern->timeSlots->first(fn (TimeSlot $slot) => substr($slot->start_time, 0, 5) === $start && substr($slot->end_time, 0, 5) === $end);
 
         if ($same) {
-            if ($same->is_break !== $isBreak) {
+            if ($same->is_break !== $isBreak || (bool) $same->is_async !== $isAsync) {
                 $this->refuse($same, $pattern);
             }
 
             return $same;
         }
 
-        $overlapping = $pattern->timeSlots->first(fn (TimeSlot $slot) => substr($slot->start_time, 0, 5) < $end && substr($slot->end_time, 0, 5) > $start);
+        // Times are free (Dec 2, 2026): other sections may use overlapping class hours. Only a BREAK of the day
+        // is in the way; a time the section itself already uses is refused when the class is placed.
+        $overlapping = $pattern->timeSlots->first(fn (TimeSlot $slot) => $slot->is_break && substr($slot->start_time, 0, 5) < $end && substr($slot->end_time, 0, 5) > $start);
         if ($overlapping) {
             $this->refuse($overlapping, $pattern);
         }
 
         $slot = $this->slots->addSlot($pattern, [
             'is_break' => $isBreak,
-            'label' => $isBreak ? ($label ?: 'Break') : null,
+            'is_async' => $isAsync,
+            'label' => $isBreak ? ($label ?: 'Break') : ($isAsync ? 'Asynchronous session' : null),
             'start_time' => $start,
             'end_time' => $end,
         ], $user);

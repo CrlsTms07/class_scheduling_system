@@ -3,7 +3,7 @@
  * Step 4 of the setup: Rooms & Buildings (after Sections since Nov 25, 2026; a room can also be added from the section form). Junior High and Senior High keep their own buildings;
  * a shared building (gym, library) is changed by the Admin only (team decision, Nov 13, 2026).
  */
-import { h, replace } from "@/lib/dom.js";
+import { h, replace, onSearch } from "@/lib/dom.js";
 import { icon } from "@/components/icons.js";
 import { openFormDialog } from "@/components/form-dialog.js";
 import { skeletonList } from "@/components/loading.js";
@@ -71,7 +71,7 @@ export async function render(container) {
   // A search on every setup page (team decision, Nov 29, 2026): building, room or person in charge.
   // Junior High and Senior High buttons (Nov 30, 2026): a shared building shows in both.
   const ui = { search: "", level: "" };
-  const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input pl-10", placeholder: "Building, room or person in charge", "aria-label": "Search rooms and buildings", oninput: () => { ui.search = searchInput.value; draw(); } }));
+  const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input pl-10", placeholder: "Building, room or person in charge", "aria-label": "Search rooms and buildings", oninput: onSearch((value) => { ui.search = value; draw(); }) }));
 
   const draw = async () => {
     try {

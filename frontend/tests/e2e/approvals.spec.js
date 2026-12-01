@@ -4,6 +4,7 @@
  * reopens with a reason (demo data from `php artisan migrate:fresh --seed`).
  */
 import { expect, test } from "@playwright/test";
+import { addClass, submitFromTimetable } from "./plotter-helpers.js";
 
 const PASSWORD = "Password123!";
 const SECTION_B = process.env.E2E_SECTION_B;
@@ -26,22 +27,10 @@ test("submit, then approve, then reopen with a reason", async ({ page }) => {
 
   // The Chairperson places one class and submits the schedule.
   await signIn(page, "glc@deped.gov.ph");
-  // Placed in step 2 of the Schedule Plotter, submitted from the Schedule (Nov 29, 2026).
-  await page.goto(`/plotter/sections/${SECTION_B}/subjects`);
-  await page.getByRole("button", { name: /^Add class on Friday at 11:30 AM/ }).first().click();
-  const classDialog = page.getByRole("dialog");
-  await classDialog.getByLabel("Subject", { exact: true }).click();
-  await page.getByLabel("Search subject").fill("Values Education");
-  await page.getByRole("option", { name: /Values Education/ }).first().click();
-  await classDialog.getByRole("button", { name: "Add class" }).click();
-  await expect(page.getByText("Values Education was added.")).toBeVisible();
-
-  await page.goto(`/schedule/sections/${SECTION_B}`);
-  await page.getByRole("button", { name: "Submit for approval" }).click();
-  const submit = page.getByRole("dialog");
-  for (const box of await submit.getByRole("checkbox").all()) await box.check();
-  await submit.getByRole("button", { name: "Submit for approval" }).click();
-  await expect(page.getByText(/was sent to the Admin for approval/)).toBeVisible();
+  // Added in step 2 of the Schedule Plotter, submitted from step 3 after a question (Dec 2, 2026).
+  await addClass(page, { sectionId: SECTION_B, day: "Friday", time: "11:30 AM – 12:10 PM", subject: "Values Education" });
+  await expect(page.getByText(/^Values Education was added on Friday/)).toBeVisible();
+  await submitFromTimetable(page, SECTION_B);
 
   // The Admin sees it waiting.
   await signIn(page, "admin@deped.gov.ph");

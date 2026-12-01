@@ -32,14 +32,6 @@ return [
     // 2026): 40 in Junior High, 60 in Senior High. Going over is a red flag.
     'homeroom_minutes' => ['JHS' => 40, 'SHS' => 60],
 
-    // The fixed HGP day and time of a new school year, by grade: [day (1 = Monday), start, end]
-    // (team decision, Nov 30, 2026). They are changed, added or removed in the Schedule Plotter.
-    'homeroom_times' => [
-        7 => [5, '11:40', '12:20'],
-        9 => [5, '11:40', '12:20'],
-        11 => [1, '07:00', '08:00'],
-    ],
-
     // The session of each Junior High grade (team decision, Nov 30, 2026): Grades 7 and 9 in the
     // morning, Grades 8 and 10 in the afternoon. Senior High grades choose theirs.
     'grade_sessions' => [7 => 'AM', 8 => 'PM', 9 => 'AM', 10 => 'PM'],

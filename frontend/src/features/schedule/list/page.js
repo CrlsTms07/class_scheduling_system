@@ -6,7 +6,7 @@
  * - Rooms & Buildings: Junior High by room, and Senior High by building, with the sections that use
  *   each one Monday to Friday.
  */
-import { h, replace } from "@/lib/dom.js";
+import { h, replace, onSearch } from "@/lib/dom.js";
 import { icon } from "@/components/icons.js";
 import { skeletonList } from "@/components/loading.js";
 import { emptyState, noMatches, pageHeader } from "@/components/page-header.js";
@@ -31,7 +31,7 @@ export async function render(container) {
   }
   const ui = { tab: /** @type {"sections" | "places"} */ ("sections"), search: "" };
   const content = h("div", { class: "space-y-4" }, skeletonList(4));
-  const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input pl-10", placeholder: "Section, adviser, room or building", "aria-label": "Search the schedules", oninput: () => { ui.search = searchInput.value; draw(); } }));
+  const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input pl-10", placeholder: "Section, adviser, room or building", "aria-label": "Search the schedules", oninput: onSearch((value) => { ui.search = value; draw(); }) }));
 
   /** @type {SectionSummary[]} */
   let sections = [];

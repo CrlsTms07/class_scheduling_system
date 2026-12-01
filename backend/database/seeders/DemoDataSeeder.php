@@ -65,7 +65,6 @@ class DemoDataSeeder extends Seeder
 
         $activeTermId = $this->seedTerms($schoolYearId);
         $this->seedBellSchedule($schoolYearId);
-        app(\App\Services\HomeroomTimeService::class)->addDefaults($schoolYearId);
         $this->seedGradeSeven($schoolYearId, $activeTermId);
         $this->seedActivities($schoolYearId);
         $this->seedDocumentSettings();

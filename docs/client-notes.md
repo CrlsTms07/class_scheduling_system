@@ -520,6 +520,45 @@ most. These replace the earlier Nov 21 notes (master-data import and Setup Guide
 - **Senior High block flags** say what to do: how many blocks to place or remove, where to tap, and the asynchronous
   session.
 
+## Team decisions (Dec 2, 2026): the Schedule Plotter redone
+
+- **Step 1, Assign Section:** a tab per building and a card per classroom with its sections; "+ Section" opens the
+  room, where the sections made on the Sections page are ticked ("Add Section (N)"). That room is the room of every
+  class of the section.
+- **Step 2, the week by day:** a card per day (Monday to Friday) listing its classes (time, subject, room, teacher)
+  and BREAKs. "Add Schedule" (a dialog in the middle) types one class on one day: Session (start, end, subject,
+  teacher), Break Time (label, start, end; BREAK on the timetable) and, in Senior High, Asynchronous (start, end,
+  subject, teacher; no room). The class hours other sections of the session use that day can be tapped to fill the
+  times (the periods are shared by the session). Conflicts are said in the dialog; no timetable and no preset here.
+  Going on asks "Is the schedule complete?", and is only possible with no errors.
+- **Step 3, Timetable:** the week made from step 2, then Submit for approval after "Are you sure?".
+- **HGP:** a subject again (added on the Subjects page, placed in step 2); the HGP times per grade were removed.
+- **Schedule:** to look at the schedules by section (unchanged from Nov 29).
+- **Later the same day:** Add Schedule checks the time while it is chosen (end after start, inside the session, a time the
+  section already uses on a chosen day, cutting into a class hour or BREAK) and Submit stays off until it is fixed.
+  Junior High (Chairperson and Admin) can add to **Monday – Thursday** at once or to the day only; Friday is added on
+  its own, with its own class hours (a new Junior High bell schedule is made as "Monday – Thursday" and "Friday"). The
+  Subjects page Priority box reads "placed first, like PE and Homeroom Guidance (HGP)", and priority subjects come first
+  in the Add Schedule subject list.
+  The class hours already entered are kept in one closed drop-down ("Class hours already entered"), to use or not;
+  "Reset class hours" clears the chosen start and end times.
+  An older Junior High "Monday – Friday" bell schedule is split by the migration `2026_12_02_110000_split_junior_high_friday`:
+  Friday keeps only its BREAKs and the class hours its classes use, so a Friday time is only refused when Friday itself
+  already has it.
+- **Dec 2, 2026, evening:** class times are free. A time is refused only when the section already has a class or
+  a BREAK at that time that day; other sections of the session may keep overlapping class hours (migration
+  `2026_12_02_120000_class_hours_may_overlap` drops the overlap rule on `time_slots`; clashes stay blocked on
+  `schedule_entries`). A free class hour that overlaps another one is left out of the timetable and the Class Program.
+  The same full name cannot be added twice on the Teachers page. Drop-down searches show names that start with the
+  typed letters first, and only the name when it is typed in full. Search boxes redraw after typing stops.
+- **Senior High weekly blocks follow the official class program (Dec 2, 2026):** Effective Communication and Mabisang
+  Komunikasyon share one asynchronous class (one class of either counts for both, `async_group` in
+  `config/curriculum.php`); Social Science in Theory and Practice has 4 face-to-face blocks and no asynchronous class.
+  The flags now say how to fix in step 2 (Add Schedule, Session or Asynchronous; Delete beside the class).
+- **Day strip (Dec 2, 2026):** Junior High and Senior High show the minutes and hours of classes placed each day (like
+  "390 mins · 6.5 hours"), with no "of 510 mins": class times are free, so a day has no one total; the flags and the MATATAG
+  targets say when a subject is complete.
+
 ## Open questions for the client
 
 1. **JHS scheduler (item 12):** One GLC for all of Grades 7–10, or one GLC per grade

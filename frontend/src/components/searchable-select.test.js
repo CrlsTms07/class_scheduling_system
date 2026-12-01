@@ -1,6 +1,6 @@
 // @ts-check
 import { describe, expect, it, vi } from "vitest";
-import { searchableSelect } from "./searchable-select.js";
+import { rankOptions, searchableSelect } from "./searchable-select.js";
 
 const click = (/** @type {Element | null | undefined} */ element) => element?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -57,3 +57,13 @@ describe("adding a new choice", () => {
   });
 });
 
+describe("rankOptions (Dec 2, 2026)", () => {
+  const names = ["Head Teacher I", "Head Teacher II", "Master Teacher I", "Teacher", "Teacher I", "Science"].map((label) => ({ label }));
+  it("shows only the name typed in full", () => {
+    expect(rankOptions(names, "teacher ").map((option) => option.label)).toEqual(["Teacher"]);
+  });
+  it("puts names that start with the typed letters first", () => {
+    expect(rankOptions(names, "tea").map((option) => option.label)).toEqual(["Teacher", "Teacher I", "Head Teacher I", "Head Teacher II", "Master Teacher I"]);
+    expect(rankOptions(names, "ence").map((option) => option.label)).toEqual(["Science"]);
+  });
+});

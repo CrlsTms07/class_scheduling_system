@@ -4,7 +4,7 @@
  * as PDF (the official form) or CSV (the data). Phones get the downloads; previews that need a
  * wide screen say so.
  */
-import { h, replace } from "@/lib/dom.js";
+import { h, replace, onSearch } from "@/lib/dom.js";
 import { icon } from "@/components/icons.js";
 import { downloadButtons } from "@/components/download-buttons.js";
 import { skeletonList } from "@/components/loading.js";
@@ -85,7 +85,7 @@ export async function render(container, { query, navigate }) {
     const ui = { level: "", grade: "", status: "", search: "" };
     const list = h("div");
     const hasBoth = new Set(sections.map(({ level }) => level)).size > 1;
-    const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input", placeholder: "Section or adviser", "aria-label": "Search sections or advisers", oninput: () => { ui.search = searchInput.value; draw(); } }));
+    const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input", placeholder: "Section or adviser", "aria-label": "Search sections or advisers", oninput: onSearch((value) => { ui.search = value; draw(); }) }));
 
     const draw = () => {
       const words = ui.search.trim().toLowerCase();

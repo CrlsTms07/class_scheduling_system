@@ -44,7 +44,7 @@ export function openSubmitDialog({ plotter, termId }) {
 
   const { close } = openDialog({
     title: "Submit for approval",
-    description: `${plotter.section.label}. The schedule is locked until the Admin reviews it.`,
+    description: `Are you sure? ${plotter.section.label} goes to the principal (the Admin) for approval, and it is locked until it is reviewed.`,
     body: h(
       "div",
       { class: "space-y-4" },

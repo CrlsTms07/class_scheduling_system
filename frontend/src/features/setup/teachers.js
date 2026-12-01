@@ -8,7 +8,7 @@
  */
 import { SHIFT_LABELS, defaultShift, shiftOptions } from "@/lib/shifts.js";
 import { session } from "@/state/session.js";
-import { h, replace } from "@/lib/dom.js";
+import { h, replace, onSearch } from "@/lib/dom.js";
 import { icon } from "@/components/icons.js";
 import { dataList, editButton } from "@/components/data-list.js";
 import { openFormDialog } from "@/components/form-dialog.js";
@@ -98,6 +98,10 @@ export async function render(container, { query }) {
   const teacherForm = async (/** @type {any} */ teacher = null) => {
     // The choices are loaded first, so a quick tap never opens an empty form.
     options = await getRecords("/personnel-options");
+    const others = (await getRecords(`/terms/${term.id}/teachers`)).filter((/** @type {any} */ item) => item.id !== teacher?.id);
+    /** The same full name is the same teacher: said while typing (Dec 2, 2026). */
+    const key = (/** @type {Record<string, any>} */ item) => ["first_name", "middle_name", "last_name", "suffix"].map((name) => String(item[name] ?? "").trim().toLowerCase()).join("|");
+    const repeatCheck = (/** @type {string} */ _value, /** @type {Record<string, any>} */ values) => (values.first_name?.trim() && values.last_name?.trim() && others.some((/** @type {any} */ item) => key(item) === key(values)) ? "This teacher is already on the Teachers list." : null);
     deptChoice.level = teacher?.department_level ?? "";
     openFormDialog({
       title: teacher ? `Edit ${teacher.printed_name}` : "Add a teacher",
@@ -105,7 +109,7 @@ export async function render(container, { query }) {
       fields: [
         { name: "first_name", label: "First Name", required: true, value: teacher?.first_name },
         { name: "middle_name", label: "Middle Name", value: teacher?.middle_name ?? "" },
-        { name: "last_name", label: "Last Name", required: true, value: teacher?.last_name },
+        { name: "last_name", label: "Last Name", required: true, value: teacher?.last_name, check: repeatCheck },
         { name: "suffix", label: "Suffix", value: teacher?.suffix ?? "" },
         // The Admin chooses Junior High or Senior High first; then the list shows that level's departments.
         ...(isAdmin ? [{ name: "department_level", label: "Department of", type: /** @type {const} */ ("select"), required: true, value: teacher?.department_level ?? "", options: Object.entries(LEVELS).map(([value, label]) => ({ value, label })), help: "Junior High or Senior High. The departments of that level show below.", check: (/** @type {any} */ value) => { deptChoice.level = value ?? ""; return null; } }] : []),
@@ -123,11 +127,11 @@ export async function render(container, { query }) {
         await changeRecord(teacher ? `/terms/${term.id}/teachers/${teacher.id}` : `/terms/${term.id}/teachers`, teacher ? "PUT" : "POST", body);
         return `${values.first_name} ${values.last_name} was ${teacher ? "saved" : "added"}.`;
       },
-      remove: teacher ? { label: "Delete this teacher", message: `This deletes the record of ${teacher.printed_name}.`, blockedReason: teacher.cannot_delete_reason, run: async () => { await changeRecord(`/terms/${term.id}/teachers/${teacher.id}`, "DELETE"); return `${teacher.printed_name} was deleted.`; } } : undefined,
+      remove: teacher ? { label: "Delete this teacher", message: `This deletes the record of ${teacher.printed_name}.`, blockedReason: teacher.cannot_delete_reason, run: async () => { await changeRecord(`/teachers/${teacher.id}`, "DELETE"); return `${teacher.printed_name} was deleted.`; } } : undefined,
     });
   };
 
-  const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input", placeholder: "Name, department or designation", "aria-label": "Search teachers", oninput: () => { ui.search = searchInput.value; draw(); } }));
+  const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input", placeholder: "Name, department or designation", "aria-label": "Search teachers", oninput: onSearch((value) => { ui.search = value; draw(); }) }));
 
   replace(
     container,
@@ -271,7 +275,7 @@ function teacherDays(classes) {
       }),
     );
   };
-  const search = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input pl-10", placeholder: "Section, subject or room", "aria-label": "Search the classes", oninput: () => { ui.search = search.value; draw(); } }));
+  const search = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input pl-10", placeholder: "Section, subject or room", "aria-label": "Search the classes", oninput: onSearch((value) => { ui.search = value; draw(); }) }));
   draw();
   return h("div", { class: "space-y-3" }, h("div", { class: "relative sm:max-w-sm" }, h("span", { class: "pointer-events-none absolute inset-y-0 left-3 grid place-items-center text-muted-foreground" }, icon("search")), search), list);
 }

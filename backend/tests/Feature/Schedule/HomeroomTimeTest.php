@@ -58,68 +58,6 @@ function placeHgpMath(object $test): void
     ])->assertOk();
 }
 
-describe('the fixed HGP time of each grade (Nov 30, 2026)', function () {
-    it('starts with Grade 11 on Monday 7:00 – 8:00 AM, shown on the plotter at that time', function () {
-        $times = collect($this->getJson("/api/school-years/{$this->yearId}/homeroom-times")->assertOk()->json('data'));
-        expect($times->firstWhere('grade', 11))->toMatchArray(['day' => 1, 'start_time' => '07:00', 'end_time' => '08:00']);
-
-        $patterns = $this->getJson("/api/terms/{$this->term->id}/sections/{$this->section->id}/plotter")->json('data.patterns');
-        expect($patterns[0]['homeroom'])->toBe(['day' => 1, 'start_time' => '07:00', 'end_time' => '08:00']);
-        // "Add HGP" starts with the adviser as its teacher.
-        expect($this->getJson("/api/terms/{$this->term->id}/sections/{$this->section->id}/plotter")->json('data.section.adviser_id'))->toBe($this->section->adviser_id);
-    });
-
-    it('is changed, added and removed by day and time, at most 60 minutes in Senior High', function () {
-        $grade11 = collect($this->getJson("/api/school-years/{$this->yearId}/homeroom-times")->json('data'))->firstWhere('grade', 11);
-        $this->putJson("/api/homeroom-times/{$grade11['id']}", ['grade_level_id' => $this->grade11, 'day' => 5, 'start_time' => '07:00', 'end_time' => '08:00'])->assertOk();
-        $this->putJson("/api/homeroom-times/{$grade11['id']}", ['grade_level_id' => $this->grade11, 'day' => 5, 'start_time' => '07:00', 'end_time' => '08:30'])
-            ->assertUnprocessable()->assertJsonValidationErrors(['end_time' => 'at most 60 minutes']);
-
-        $grade12 = DB::table('grade_levels')->where('grade', 12)->value('id');
-        $this->master->gradeLevels()->sync([$this->grade11, $grade12]);
-        $this->postJson("/api/school-years/{$this->yearId}/homeroom-times", ['grade_level_id' => $grade12, 'day' => 3, 'start_time' => '10:20', 'end_time' => '11:20'])->assertCreated();
-        $this->postJson("/api/school-years/{$this->yearId}/homeroom-times", ['grade_level_id' => $grade12, 'day' => 2, 'start_time' => '10:20', 'end_time' => '11:20'])
-            ->assertUnprocessable()->assertJsonValidationErrors(['grade_level_id' => 'already has its HGP time']);
-
-        $this->deleteJson("/api/homeroom-times/{$grade11['id']}")->assertOk();
-        expect($this->getJson("/api/terms/{$this->term->id}/sections/{$this->section->id}/plotter")->json('data.patterns.0.homeroom'))->toBeNull();
-    });
-
-    it('keeps the Master Teacher to Senior High grades: Junior High HGP times belong to the Chairperson', function () {
-        $grade7 = DB::table('grade_levels')->where('grade', 7)->value('id');
-        $this->postJson("/api/school-years/{$this->yearId}/homeroom-times", ['grade_level_id' => $grade7, 'day' => 5, 'start_time' => '11:40', 'end_time' => '12:20'])->assertForbidden();
-        $grade7Time = DB::table('homeroom_times')->where('school_year_id', $this->yearId)->where('grade_level_id', $grade7)->first();
-        expect($grade7Time->day_of_week)->toBe(5)
-            ->and(substr($grade7Time->start_time, 0, 5))->toBe('11:40');
-    });
-});
-
-describe('HGP placed by itself at its fixed time (Dec 1, 2026)', function () {
-    it('gives the section HGP (no teacher yet) and puts it on Monday 7:00 – 8:00 AM, once', function () {
-        $url = "/api/terms/{$this->term->id}/sections/{$this->section->id}/homeroom";
-        $this->postJson($url)->assertOk()->assertJsonPath('placed', ['day' => 1, 'start_time' => '07:00', 'end_time' => '08:00']);
-
-        $entry = DB::table('schedule_entries')->join('section_subjects', 'section_subjects.id', '=', 'schedule_entries.section_subject_id')
-            ->join('subjects', 'subjects.id', '=', 'section_subjects.subject_id')
-            ->where('schedule_entries.section_id', $this->section->id)->whereRaw("subjects.name ~* 'home\\s*room'")
-            ->first(['schedule_entries.*']);
-        expect($entry->day_of_week)->toBe(1)
-            ->and(substr($entry->start_time, 0, 5))->toBe('07:00')
-            ->and(substr($entry->end_time, 0, 5))->toBe('08:00')
-            ->and($entry->teacher_id)->toBeNull();
-
-        // Already there: nothing changes.
-        $this->postJson($url)->assertOk()->assertJsonPath('placed', null);
-        expect(hgpFlags($this))->toBe([]);
-    });
-
-    it('says when the grade has no HGP time', function () {
-        DB::table('homeroom_times')->where('grade_level_id', $this->grade11)->delete();
-        $this->postJson("/api/terms/{$this->term->id}/sections/{$this->section->id}/homeroom")
-            ->assertUnprocessable()->assertJsonValidationErrors(['homeroom' => 'no HGP time yet']);
-    });
-});
-
 describe('HGP in every Senior High section', function () {
     it('flags a section without HGP in red, saying the usual time, and blocks submitting', function () {
         placeHgpMath($this);
@@ -128,7 +66,7 @@ describe('HGP in every Senior High section', function () {
         expect($flags)->toHaveCount(1)
             ->and($flags[0]['severity'])->toBe('red')
             ->and($flags[0]['message'])->toContain('Schedule Plotter')
-            ->and($flags[0]['message'])->toContain('Monday 7:00 AM – 8:00 AM');
+            ->and($flags[0]['message'])->toContain('Homeroom Guidance');
 
         $this->postJson("/api/terms/{$this->term->id}/sections/{$this->section->id}/submit")
             ->assertUnprocessable()->assertJsonPath('code', 'flags_to_fix');
@@ -163,5 +101,15 @@ describe('HGP in every Senior High section', function () {
         $flags = $this->getJson("/api/terms/{$this->term->id}/sections/{$jhs->id}/plotter")->assertOk()->json('data.flags');
 
         expect(collect($flags)->where('type', 'homeroom_missing')->all())->toBe([]);
+    });
+});
+
+describe('an asynchronous class time typed in step 2 (Dec 2, 2026)', function () {
+    it('uses the asynchronous session of a Senior High section, and refuses the same time as a face-to-face class', function () {
+        $url = "/api/terms/{$this->term->id}/sections/{$this->section->id}/periods";
+        $slots = $this->postJson($url, ['days' => [1], 'start_time' => '13:20', 'end_time' => '14:50', 'is_async' => true])->assertOk()->json('data.slots');
+        expect($slots['1'])->toBe($this->async);
+
+        $this->postJson($url, ['days' => [1], 'start_time' => '13:20', 'end_time' => '14:50'])->assertUnprocessable();
     });
 });

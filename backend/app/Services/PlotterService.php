@@ -104,8 +104,6 @@ class PlotterService
 
     private function patterns(Section $section)
     {
-        $homeroom = app(HomeroomTimeService::class)->forGrade($section->school_year_id, $section->grade_level_id);
-
         return DayPattern::forSection($section)
             ->with('timeSlots')
             ->orderBy('id')
@@ -114,8 +112,6 @@ class PlotterService
                 'id' => $pattern->id,
                 'name' => $pattern->name,
                 'days' => $pattern->day_numbers,
-                // The grade's fixed HGP time when it falls on this schedule's days (Nov 30, 2026).
-                'homeroom' => in_array($homeroom['day'] ?? 0, $pattern->day_numbers, true) ? $homeroom : null,
                 'slots' => $pattern->timeSlots->map(fn ($slot) => [
                     'id' => $slot->id,
                     'period_no' => $slot->period_no,

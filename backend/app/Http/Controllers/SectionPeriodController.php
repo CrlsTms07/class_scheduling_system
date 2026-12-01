@@ -27,6 +27,7 @@ class SectionPeriodController extends Controller
             $request->boolean('is_break'),
             $request->input('label'),
             $request->user(),
+            $request->boolean('is_async') && $section->gradeLevel->level === 'SHS',
         );
 
         return response()->json(['data' => ['slots' => $slots, 'plotter' => $plotter->forSection($section, $term->id, $request->user())]]);

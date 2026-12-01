@@ -4,7 +4,7 @@
  * section from its row, or everything the department and grade filters show at once. A summary
  * comes before every action: how many sections and classes, and which have flags.
  */
-import { h, replace, uid } from "@/lib/dom.js";
+import { h, replace, uid, onSearch } from "@/lib/dom.js";
 import { icon } from "@/components/icons.js";
 import { openDialog, setBusy } from "@/components/dialog.js";
 import { skeletonList } from "@/components/loading.js";
@@ -42,7 +42,7 @@ export async function render(container) {
   const kpis = h("div", { class: "grid gap-3 sm:grid-cols-3" });
   const filters = h("div", { class: "card space-y-4 p-4" });
   const list = h("div", { class: "space-y-3" }, skeletonList(4));
-  const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input pl-10", placeholder: "Section or adviser", "aria-label": "Search sections or advisers", oninput: () => { ui.search = searchInput.value; drawList(); } }));
+  const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input pl-10", placeholder: "Section or adviser", "aria-label": "Search sections or advisers", oninput: onSearch((value) => { ui.search = value; drawList(); }) }));
 
   replace(
     container,

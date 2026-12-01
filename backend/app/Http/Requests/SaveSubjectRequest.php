@@ -66,7 +66,6 @@ class SaveSubjectRequest extends FormRequest
             fn (Validator $validator) => $this->validateTrack($validator),
             fn (Validator $validator) => $this->validateTerm($validator),
             fn (Validator $validator) => $this->validateUniqueName($validator),
-            fn (Validator $validator) => $this->validateNotHomeroom($validator),
         ];
     }
 
@@ -135,17 +134,6 @@ class SaveSubjectRequest extends FormRequest
             $this->merge(['level' => $own[0]]);
         } elseif (! $this->filled('level') && $this->route('subject')) {
             $this->merge(['level' => $this->route('subject')->level]);
-        }
-    }
-
-    /** HGP is set in the Schedule Plotter (Dec 1, 2026): it cannot be added or named here. */
-    private function validateNotHomeroom(Validator $validator): void
-    {
-        $name = trim((string) $this->input('name'));
-        $isHomeroom = preg_match('/home\s*room|^hgp$/i', $name) === 1;
-        $isSameName = strcasecmp($this->route('subject')?->name ?? '', $name) === 0;
-        if ($isHomeroom && ! $isSameName) {
-            $validator->errors()->add('name', 'This subject is made in the Schedule Plotter.');
         }
     }
 
