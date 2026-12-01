@@ -180,7 +180,7 @@ export async function render(container) {
           data.next_steps.length
             ? h("section", { "aria-label": "Next steps", class: "space-y-2" }, h("h2", { class: "font-semibold text-accent" }, "Next steps"), h("ul", { class: "grid gap-3 lg:grid-cols-2" }, data.next_steps.map((/** @type {any} */ step) => {
                 const [title, detail] = nextWords[/** @type {keyof typeof nextWords} */ (step.key)] ?? [step.key, ""];
-                return h("li", { class: "card space-y-2 p-4" }, h("p", { class: "font-medium" }, title), h("p", { class: "text-small text-muted-foreground" }, detail), h("div", { class: "flex flex-wrap gap-2" }, step.sections.slice(0, 6).map((/** @type {any} */ section) => h("a", { href: step.key === "revise" || step.key === "submit" ? `/schedule/sections/${section.id}` : `/plotter/sections/${section.id}/subjects`, class: "btn btn-outline" }, section.label))));
+                return h("li", { class: "card space-y-2 p-4" }, h("p", { class: "font-medium" }, title), h("p", { class: "text-small text-muted-foreground" }, detail), h("div", { class: "flex flex-wrap gap-2" }, step.sections.slice(0, 6).map((/** @type {any} */ section) => h("a", { href: step.key === "revise" || step.key === "submit" ? `/schedule/sections/${section.id}` : `/plotter/sections/${section.id}/schedule`, class: "btn btn-outline" }, section.label))));
               })))
             : null,
           h("div", { class: "grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]" }, stepsList(data.steps), overloaded(data.overloaded_teachers)),

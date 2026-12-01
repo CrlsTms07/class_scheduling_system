@@ -6,7 +6,7 @@
  * Admin's only. Subjects are given to a section in step 2 of the Schedule Plotter.
  * Subjects belong to one school year, so a new curriculum never changes past schedules.
  */
-import { h, replace } from "@/lib/dom.js";
+import { h, replace, onSearch } from "@/lib/dom.js";
 import { icon } from "@/components/icons.js";
 import { openFormDialog } from "@/components/form-dialog.js";
 import { skeletonList } from "@/components/loading.js";
@@ -54,7 +54,7 @@ export async function render(container) {
       title: subject ? `Edit ${subject.name}` : "Add a subject",
       description: subject?.locked_reason ? `${subject.locked_reason} Its time of the year and track can no longer change.` : `For S.Y. ${year.name}. Just the subject: it is given to each section in the Schedule Plotter. The minutes are counted from the schedule.`,
       fields: [
-        { name: "name", label: "Subject Name", required: true, value: subject?.name ?? "", help: "Like Mathematics or Filipino.", check: (value, values) => (/home\s*room|^hgp$/i.test(value.trim()) && value.trim().toLowerCase() !== (subject?.name ?? "").toLowerCase() ? "This subject is made in the Schedule Plotter." : repeatOf(value, values) ? `${value.trim()} is already in the list.` : value.trim().length > 100 ? "Use at most 100 characters." : null) },
+        { name: "name", label: "Subject Name", required: true, value: subject?.name ?? "", help: "Like Mathematics or Filipino.", check: (value, values) => (repeatOf(value, values) ? `${value.trim()} is already in the list.` : value.trim().length > 100 ? "Use at most 100 characters." : null) },
         { name: "code", label: "Code", required: true, value: subject?.code ?? "", help: "Like MATH7 or GEN-MATH.", check: (value) => (value.trim().length > 20 ? "Use 20 characters or fewer." : null) },
         // The Senior High details are the Admin's (team decision, Nov 21, 2026).
         ...(isAdmin
@@ -64,7 +64,7 @@ export async function render(container) {
             ]
           : []),
         { name: "learning_mode", label: "Mode of learning", type: "select", required: true, value: subject?.learning_mode ?? "F2F", options: Object.entries(MODES).map(([value, label]) => ({ value, label })) },
-        { name: "is_priority", label: "Priority (placed first, like PE)", type: "checkbox", value: subject?.is_priority ?? false },
+        { name: "is_priority", label: "Priority (placed first, like PE and Homeroom Guidance (HGP))", type: "checkbox", value: subject?.is_priority ?? false },
         { name: "is_active", label: "Offered this school year", type: "checkbox", value: subject?.is_active ?? true },
       ],
       submitLabel: subject ? "Save changes" : "Add subject",
@@ -117,7 +117,7 @@ export async function render(container) {
 
   // Senior High tracks, shared by every school year. Only the Admin deletes one, and only when no
   // section or subject uses it (the server says which).
-  const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input pl-10", placeholder: "Name, code or track", "aria-label": "Search subjects", oninput: () => { ui.search = searchInput.value; draw(); } }));
+  const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input pl-10", placeholder: "Name, code or track", "aria-label": "Search subjects", oninput: onSearch((value) => { ui.search = value; draw(); }) }));
 
   replace(
     container,

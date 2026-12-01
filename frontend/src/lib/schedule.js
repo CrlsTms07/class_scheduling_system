@@ -4,10 +4,11 @@
  * and which periods a class may go to (UI requirement 6, confirmed Nov 17, 2026).
  */
 import { minutesBetween, timeRange } from "./time.js";
+import { shiftHoursProblem } from "./shifts.js";
 
 /**
  * @typedef {{ id: number, period_no: number | null, label: string | null, start_time: string, end_time: string, minutes: number, is_break: boolean, is_async?: boolean }} TimeSlot
- * @typedef {{ id: number, name: string, days: number[], slots: TimeSlot[], homeroom?: { day: number, start_time: string, end_time: string } | null }} DayPattern
+ * @typedef {{ id: number, name: string, days: number[], slots: TimeSlot[] }} DayPattern
  * @typedef {{ sessions: number, minutes: number, async_minutes?: number }} SubjectTarget  the weekly target: Junior High (MATATAG, a guide
  *   only) or Senior High (face-to-face blocks plus asynchronous minutes, checked; Nov 22, 2026)
  * @typedef {{ id: number, subject_id: number, teacher_id: number | null, subject: string, is_priority: boolean, required_minutes: number | null, scheduled_minutes: number, scheduled_async_minutes?: number, teacher: string | null, target?: SubjectTarget | null, days_placed?: number }} Loading
@@ -65,10 +66,40 @@ export function slotTimeLabel(slot) {
  * @param {ScheduleEntry[]} entries
  * @param {number} day
  * @param {TimeSlot} slot
+ * @param {TimeSlot[] | null | undefined} [slots] the day's class hours, when they may overlap
  */
-export function entryAt(entries, day, slot) {
+export function entryAt(entries, day, slot, slots = null) {
+  // With the day's class hours: the class whose own class hour this is (they may overlap, Dec 2, 2026).
+  if (slots) return entries.find((entry) => entry.day === day && slotOwner(slots, entry)?.id === slot.id);
   // A class belongs to the period it starts in: Homeroom may take only its first or last minutes.
   return entries.find((entry) => entry.day === day && entry.start_time >= slot.start_time && entry.start_time < slot.end_time);
+}
+
+/**
+ * The class hour a class belongs to: the one starting when it starts, or else the one it starts in.
+ * @param {TimeSlot[]} slots
+ * @param {{ start_time: string }} entry
+ * @returns {TimeSlot | undefined}
+ */
+export function slotOwner(slots, entry) {
+  const classHours = slots.filter((slot) => !slot.is_break);
+  const start = entry.start_time.slice(0, 5);
+  return classHours.find((slot) => slot.start_time.slice(0, 5) === start) ?? classHours.find((slot) => start >= slot.start_time.slice(0, 5) && start < slot.end_time.slice(0, 5));
+}
+
+/**
+ * The section's own timetable (Dec 2, 2026): class hours of a session may overlap, so a free class hour
+ * that overlaps another one (another section's time) is left out; the rest stays as it was.
+ * @param {Plotter} plotter
+ * @returns {Plotter}
+ */
+export function ownTimetable(plotter) {
+  const placed = plotter.entries.filter((entry) => hasSubject(entry) || entry.activity_id);
+  const isShadowed = (/** @type {TimeSlot[]} */ slots, /** @type {TimeSlot} */ slot) => !slot.is_break && slots.some((other) => !other.is_break && other.id !== slot.id && other.start_time < slot.end_time && other.end_time > slot.start_time);
+  return {
+    ...plotter,
+    patterns: plotter.patterns.map((pattern) => ({ ...pattern, slots: pattern.slots.filter((slot) => !isShadowed(pattern.slots, slot) || placed.some((entry) => pattern.days.includes(entry.day) && slotOwner(pattern.slots, entry)?.id === slot.id)) })),
+  };
 }
 
 /**
@@ -245,44 +276,6 @@ export function classEnd(loading, slot) {
 }
 
 /**
- * The usual Homeroom Guidance time set on Class Hours (Senior High, Nov 26, 2026), as the period it
- * is in, its day and its part ("first" or "last" minutes), for a Homeroom subject. Null for other
- * subjects, or when no time is set or it is no longer inside a face-to-face period.
- * @param {DayPattern[]} patterns
- * @param {Loading | null | undefined} loading
- * @returns {{ pattern: DayPattern, slot: TimeSlot, day: number, hour: "first" | "last", start: string, end: string } | null}
- */
-export function homeroomDefault(patterns, loading) {
-  if (!loading || loading.required_minutes === null) return null;
-  for (const pattern of patterns) {
-    const time = pattern.homeroom;
-    if (!time) continue;
-    const slot = pattern.slots.find((item) => !item.is_break && !item.is_async && item.start_time.slice(0, 5) <= time.start_time && item.end_time.slice(0, 5) >= time.end_time);
-    if (slot) return { pattern, slot, day: time.day, hour: time.start_time > slot.start_time.slice(0, 5) ? "last" : "first", start: time.start_time, end: time.end_time };
-  }
-  return null;
-}
-
-/**
- * The usual HGP time shown in its empty period of the week (Senior High, Nov 26, 2026), until this
- * section has Homeroom Guidance on its schedule. Null anywhere else: Junior High, another period or
- * day, a period with a class, or a section whose HGP is already placed (at this or another time).
- * @param {Plotter} plotter
- * @param {TimeSlot} slot
- * @param {number} day
- * @returns {{ start: string, end: string, loading: Loading | null } | null}
- */
-export function homeroomMarker(plotter, slot, day) {
-  if (plotter.section.level !== "SHS" || slot.is_break || slot.is_async || entryAt(plotter.entries, day, slot)) return null;
-  const loading = plotter.loading.find((item) => item.required_minutes !== null) ?? null;
-  if (loading && loading.scheduled_minutes > 0) return null;
-  const pattern = plotter.patterns.find((item) => item.slots.some(({ id }) => id === slot.id));
-  const time = pattern?.homeroom;
-  if (!time || time.day !== day || time.start_time < slot.start_time.slice(0, 5) || time.end_time > slot.end_time.slice(0, 5)) return null;
-  return { start: time.start_time, end: time.end_time, loading };
-}
-
-/**
  * The part of a period a class takes: all of it, or (Homeroom Guidance in a longer period) its first
  * or last minutes (Nov 25, 2026: HGP in the second hour of the 6:00 – 8:00 block, like the class
  * program). The same rule as the server's ScheduleService::placeIn.
@@ -407,7 +400,7 @@ export const FLAG_FIXES = {
   no_teacher: { text: "Choose its teacher in step 3 of the Schedule Plotter (Assign Teacher)." },
   homeroom_missing: { text: "Add Homeroom Guidance to this section and place it (tap HGP on the schedule)." },
   minutes_over: { text: "Remove a period of this subject: Homeroom Guidance is at most 40 minutes a week in Junior High and 60 in Senior High." },
-  shs_blocks: { text: "Place the missing face-to-face block or asynchronous session (or remove the extra one) so the subject has its weekly minutes." },
+  shs_blocks: { text: "In step 2, add the missing face-to-face block or asynchronous class with Add Schedule, or delete the extra one, so the subject has its weekly minutes." },
   no_adviser: { text: "Choose an adviser for this section.", to: "/sections", label: "Sections" },
   open_slots: { text: "Choose a subject for each open slot, or clear the slot." },
   no_room: { text: "Give the section its home room; its classes take it.", to: "/sections", label: "Sections" },
@@ -417,3 +410,32 @@ export const FLAG_FIXES = {
   teacher_day_hours: { text: "Move one of the teacher's classes on that day to another day, or give it to another teacher." },
   teacher_overloaded: { text: "Give one of the teacher's subjects to someone else in step 3 of the Schedule Plotter. An advisory counts as 1 load.", to: "/teachers", label: "Teachers" },
 };
+
+/**
+ * Why a time typed in Add Schedule cannot be used, said while choosing it (Dec 2, 2026), or null:
+ * the end before the start, outside the section's session, a time the section already uses that day, or
+ * a time on the day's BREAK (the server refuses those too). Other sections' class hours may overlap.
+ * @param {Plotter} plotter
+ * @param {{ days: number[], start: string | null, end: string | null, kind: "session" | "break" | "async" }} input
+ * @returns {string | null}
+ */
+export function addTimeProblem(plotter, { days, start, end, kind }) {
+  if (!start || !end) return null;
+  if (minutesBetween(start, end) <= 0) return "The end time must be after the start time.";
+  const outside = shiftHoursProblem(plotter.section.shift_window, start, end);
+  if (outside) return outside;
+  const overlaps = (/** @type {{ start_time: string, end_time: string }} */ item) => item.start_time.slice(0, 5) < end && item.end_time.slice(0, 5) > start;
+  for (const day of days) {
+    const taken = plotter.entries.find((entry) => entry.day === day && (hasSubject(entry) || entry.activity_id) && overlaps(entry));
+    if (taken) return `${DAY_NAMES[day]} already has ${taken.subject ?? "a class"} at ${timeRange(taken.start_time, taken.end_time)}. Choose another time.`;
+    // Other sections' class hours may overlap; the day's BREAK may not, and the same time must be the same kind.
+    const pattern = plotter.patterns.find((item) => item.days.includes(day));
+    for (const slot of pattern?.slots ?? []) {
+      if (!overlaps(slot)) continue;
+      const isSame = slot.start_time.slice(0, 5) === start && slot.end_time.slice(0, 5) === end;
+      if (slot.is_break) return isSame && kind === "break" ? `${DAY_NAMES[day]} already has a BREAK at ${timeRange(slot.start_time, slot.end_time)}.` : `${DAY_NAMES[day]} has a BREAK at ${timeRange(slot.start_time, slot.end_time)}. Choose a time around it.`;
+      if (isSame && (kind === "break" || !!slot.is_async !== (kind === "async"))) return `${timeRange(slot.start_time, slot.end_time)} on ${DAY_NAMES[day]} is ${slot.is_async ? "the asynchronous session" : "a class hour"}. Choose another time.`;
+    }
+  }
+  return null;
+}

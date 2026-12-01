@@ -114,8 +114,7 @@ export function searchableSelect({ label, options, value = null, placeholder = "
   const addHint = () => (create && !search.value.trim() && items.length > 0 ? h("li", { class: "px-3 pb-2 text-small text-muted-foreground" }, `Not in the list? Type it in the box above, then choose Add.${manage ? " Use the pencil or trash to rename or delete." : ""}`) : null);
 
   const visibleOptions = () => {
-    const typed = search.value.trim().toLowerCase();
-    return typed ? items.filter((option) => `${option.label} ${option.hint ?? ""}`.toLowerCase().includes(typed)) : items;
+    return rankOptions(items, search.value);
   };
 
   const createAvailable = () =>
@@ -300,4 +299,28 @@ export function searchableSelect({ label, options, value = null, placeholder = "
     },
     focus: () => trigger.focus(),
   });
+}
+
+/**
+ * What the typed words show, best first (Dec 2, 2026): a whole name typed shows only that name; otherwise
+ * names that start with it, then names with a word that starts with it, then the rest that contain it.
+ * @template {{ label: string, hint?: string }} T
+ * @param {T[]} items
+ * @param {string} typedText
+ * @returns {T[]}
+ */
+export function rankOptions(items, typedText) {
+  const typed = typedText.trim().toLowerCase();
+  if (!typed) return items;
+  const exact = items.filter((option) => option.label.trim().toLowerCase() === typed);
+  if (exact.length) return exact;
+  const rank = (/** @type {T} */ option) => {
+    const label = option.label.toLowerCase();
+    return label.startsWith(typed) ? 0 : label.split(/[\s(–-]+/).some((word) => word.startsWith(typed)) ? 1 : 2;
+  };
+  return items
+    .filter((option) => `${option.label} ${option.hint ?? ""}`.toLowerCase().includes(typed))
+    .map((option, index) => ({ option, index, score: rank(option) }))
+    .sort((a, b) => a.score - b.score || a.index - b.index)
+    .map(({ option }) => option);
 }

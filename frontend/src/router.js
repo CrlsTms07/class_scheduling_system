@@ -152,26 +152,33 @@ export const ROUTES = [
     layout: "app",
     roles: ROLES.STAFF,
     title: "Schedule Plotter",
-    page: () => import("@/features/schedule/plotter/sections-step.js"),
+    page: () => import("@/features/schedule/plotter/rooms-step.js"),
   },
   {
-    path: "/plotter/sections/:sectionId/subjects",
+    path: "/plotter/rooms/:roomId",
     layout: "app",
     roles: ROLES.STAFF,
-    title: "Schedule Plotter · Subjects",
+    title: "Schedule Plotter · Room",
     page: () =>
-      import("@/features/schedule/plotter/page.js").then((module) => ({
-        render: module.renderSubjects,
+      import("@/features/schedule/plotter/rooms-step.js").then((module) => ({
+        render: module.renderRoom,
       })),
   },
   {
-    path: "/plotter/sections/:sectionId/teachers",
+    path: "/plotter/sections/:sectionId/schedule",
     layout: "app",
     roles: ROLES.STAFF,
-    title: "Schedule Plotter · Teachers",
+    title: "Schedule Plotter · Schedule",
+    page: () => import("@/features/schedule/plotter/day-step.js"),
+  },
+  {
+    path: "/plotter/sections/:sectionId/timetable",
+    layout: "app",
+    roles: ROLES.STAFF,
+    title: "Schedule Plotter · Timetable",
     page: () =>
       import("@/features/schedule/plotter/page.js").then((module) => ({
-        render: module.renderTeachers,
+        render: module.renderStepThree,
       })),
   },
   {

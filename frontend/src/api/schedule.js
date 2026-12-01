@@ -66,19 +66,6 @@ export async function assignSlot(termId, sectionId, { slotId, ...body }) {
 }
 
 /**
- * Puts the section's HGP at its grade's fixed time (Dec 1, 2026). placed: the time, or null when
- * HGP was already on the schedule.
- * @param {number} termId
- * @param {number} sectionId
- * @returns {Promise<{ day: number, start_time: string, end_time: string } | null>}
- */
-export async function placeHomeroom(termId, sectionId) {
-  const { data, placed } = /** @type {{ data: Plotter, placed: { day: number, start_time: string, end_time: string } | null }} */ (await api(`/terms/${termId}/sections/${sectionId}/homeroom`, { method: "POST" }));
-  keep(termId, sectionId, data);
-  return placed;
-}
-
-/**
  * Moves classes from one period (and days) to another.
  * @param {number} termId
  * @param {number} sectionId
@@ -105,7 +92,7 @@ export async function clearSlot(termId, sectionId, { slotId, days }) {
  * with no bell schedule gets one). Returns the period of each day, like { "1": 12, "2": 12 }.
  * @param {number} termId
  * @param {number} sectionId
- * @param {{ days: number[], start_time: string, end_time: string }} body
+ * @param {{ days: number[], start_time: string, end_time: string, is_break?: boolean, label?: string, is_async?: boolean }} body
  * @returns {Promise<Record<string, number>>}
  */
 export async function resolvePeriod(termId, sectionId, body) {

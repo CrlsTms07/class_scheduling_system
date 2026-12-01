@@ -1,6 +1,6 @@
 // @ts-check
 import { describe, expect, it } from "vitest";
-import { classEnd, classMinutes, classPart, dayTotals, defaultDays, entryAt, fittingPeriods, hasSubject, homeroomDefault, homeroomMarker, isComplete, minutesText, nextSubject, planMove, progressPercent, progressText, subjectColor } from "./schedule.js";
+import { addTimeProblem, ownTimetable, classEnd, classMinutes, classPart, dayTotals, defaultDays, entryAt, fittingPeriods, hasSubject, isComplete, minutesText, nextSubject, planMove, progressPercent, progressText, subjectColor } from "./schedule.js";
 
 /** @typedef {import("./schedule.js").Loading} Loading */
 
@@ -191,24 +191,56 @@ describe("Homeroom in a longer period (Nov 22, 2026)", () => {
     expect(fittingPeriods({ patterns, loading: homeroom(0), free }).map(({ slot }) => slot.id)).toEqual([9]);
     expect(fittingPeriods({ patterns, loading: homeroom(60), free })).toEqual([]);
   });
+});
 
-  it("starts at the usual HGP time of Class Hours, for Homeroom only (Nov 26, 2026)", () => {
-    const patterns = [{ id: 1, name: "Monday – Friday", days: [1, 2, 3, 4, 5], slots: [block], homeroom: { day: 1, start_time: "07:00", end_time: "08:00" } }];
-    expect(homeroomDefault(patterns, homeroom(0))).toMatchObject({ slot: block, day: 1, hour: "last", start: "07:00", end: "08:00" });
-    expect(homeroomDefault(patterns, loading(0, null))).toBeNull();
-    expect(homeroomDefault([{ ...patterns[0], homeroom: null }], homeroom(0))).toBeNull();
-    // No longer inside a face-to-face period (the blocks were made again): no default.
-    expect(homeroomDefault([{ ...patterns[0], homeroom: { day: 1, start_time: "08:00", end_time: "09:00" } }], homeroom(0))).toBeNull();
+describe("addTimeProblem (Add Schedule, said while choosing the time)", () => {
+  const week = /** @type {any} */ ({
+    section: { shift_window: { name: "AM session", from: "06:00", to: "12:20" } },
+    patterns: [{ id: 1, name: "Monday – Thursday", days: [1, 2, 3, 4], slots: [{ ...P1, period_no: 1 }, BREAK] }, { id: 2, name: "Friday", days: [5], slots: [] }],
+    entries: [{ day: 2, start_time: "07:00:00", end_time: "07:45:00", section_subject_id: 9, activity_id: null, subject: "English" }],
+  });
+  const check = (/** @type {number[]} */ days, /** @type {string} */ start, /** @type {string} */ end, kind = /** @type {"session" | "break" | "async"} */ ("session")) => addTimeProblem(week, { days, start, end, kind });
+
+  it("waits for both times, and wants the end after the start", () => {
+    expect(addTimeProblem(week, { days: [1], start: "08:00", end: null, kind: "session" })).toBeNull();
+    expect(check([1], "08:00", "07:30")).toBe("The end time must be after the start time.");
+  });
+  it("keeps inside the session", () => {
+    expect(check([5], "11:45", "12:30")).toMatch(/ends at 12:20 PM/);
+  });
+  it("says a time the section already uses, on any chosen day", () => {
+    expect(check([1, 2, 3, 4], "07:00", "07:45")).toBe("Tuesday already has English at 7:00 AM – 7:45 AM. Choose another time.");
+  });
+  it("lets a time overlap other sections' class hours, but not the day's BREAK", () => {
+    expect(check([1], "07:00", "07:45")).toBeNull();
+    expect(check([1], "07:30", "08:00")).toBeNull();
+    expect(check([3], "09:00", "09:30")).toBe("Wednesday has a BREAK at 9:05 AM – 9:25 AM. Choose a time around it.");
+    expect(check([3], "09:05", "09:25", "break")).toBe("Wednesday already has a BREAK at 9:05 AM – 9:25 AM.");
+    expect(check([5], "07:30", "08:00")).toBeNull();
+  });
+});
+
+describe("ownTimetable (class hours of a session may overlap, Dec 2, 2026)", () => {
+  const long = { ...slot(10, "06:00", "08:00", 120), period_no: 1 };
+  const short = { ...slot(11, "07:00", "08:00", 60), period_no: 2 };
+  const unused = { ...slot(12, "08:00", "09:00", 60), period_no: 3 };
+  const plotter = /** @type {any} */ ({
+    patterns: [{ id: 1, name: "Monday – Friday", days: [1, 3], slots: [long, short, unused, BREAK] }],
+    entries: [
+      { day: 1, start_time: "06:00", end_time: "08:00", section_subject_id: 1, activity_id: null, subject: "Math" },
+      { day: 3, start_time: "07:00", end_time: "08:00", section_subject_id: 2, activity_id: null, subject: "English" },
+    ],
   });
 
-  it("shows the usual HGP time in its empty period of Senior High until HGP is placed", () => {
-    const patterns = [{ id: 1, name: "Monday – Friday", days: [1, 2, 3, 4, 5], slots: [block], homeroom: { day: 1, start_time: "07:00", end_time: "08:00" } }];
-    const plotter = (/** @type {any} */ changes) => /** @type {any} */ ({ section: { level: "SHS" }, patterns, entries: [], loading: [homeroom(0)], ...changes });
-    expect(homeroomMarker(plotter({}), block, 1)).toMatchObject({ start: "07:00", end: "08:00", loading: { subject: "Homeroom Guidance" } });
-    // Another day, Junior High, HGP already placed, or no HGP in Teacher Loading yet (still shown, without a subject).
-    expect(homeroomMarker(plotter({}), block, 2)).toBeNull();
-    expect(homeroomMarker(plotter({ section: { level: "JHS" } }), block, 1)).toBeNull();
-    expect(homeroomMarker(plotter({ loading: [homeroom(60)] }), block, 1)).toBeNull();
-    expect(homeroomMarker(plotter({ loading: [] }), block, 1)).toMatchObject({ loading: null });
+  it("leaves out only a free class hour that overlaps another one", () => {
+    const withOther = { ...plotter, patterns: [{ ...plotter.patterns[0], slots: [long, short, { ...slot(13, "07:30", "08:30", 60), period_no: 4 }, unused, BREAK] }] };
+    expect(ownTimetable(withOther).patterns[0].slots.map((item) => item.id)).toEqual([10, 11, 3]);
+    expect(ownTimetable(plotter).patterns[0].slots.map((item) => item.id)).toEqual([10, 11, 12, 3]);
+  });
+  it("puts each class in its own class hour only", () => {
+    const slots = plotter.patterns[0].slots;
+    expect(entryAt(plotter.entries, 3, long, slots)).toBeUndefined();
+    expect(entryAt(plotter.entries, 3, short, slots)?.subject).toBe("English");
+    expect(entryAt(plotter.entries, 1, long, slots)?.subject).toBe("Math");
   });
 });

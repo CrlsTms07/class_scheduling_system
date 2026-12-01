@@ -4,6 +4,7 @@
  * approves Sample B, which locks it for the other files.
  */
 import { expect, test } from "@playwright/test";
+import { addClass, submitFromTimetable } from "./plotter-helpers.js";
 
 const PASSWORD = "Password123!";
 const SECTION_B = process.env.E2E_SECTION_B;
@@ -34,24 +35,13 @@ test("shows a section only once it is approved, with the adviser and no teacher 
 
   // The Chairperson submits Sample B (it already has Values Education on Friday), the Admin approves it.
   await signIn(page, "glc@deped.gov.ph");
-  await page.goto(`/plotter/sections/${SECTION_B}/subjects`);
-  await expect(page.getByRole("heading", { level: 1, name: "Grade 7 – Sample B" })).toBeVisible();
-  await expect(page.getByText(/^Subjects ·/)).toBeVisible();
-  if ((await page.getByRole("button", { name: /^Add class on Friday at 11:30 AM/ }).count()) > 0) {
-    await page.getByRole("button", { name: /^Add class on Friday at 11:30 AM/ }).first().click();
-    const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("Subject", { exact: true }).click();
-    await page.getByLabel("Search subject").fill("Values Education");
-    await page.getByRole("option", { name: /Values Education/ }).first().click();
-    await dialog.getByRole("button", { name: "Add class" }).click();
-    await expect(page.getByText("Values Education was added.")).toBeVisible();
+  await page.goto(`/plotter/sections/${SECTION_B}/schedule`);
+  await expect(page.getByRole("heading", { level: 1, name: /Grade 7 – Sample B/ })).toBeVisible();
+  if ((await page.getByText(/^Values Education$/).count()) === 0) {
+    await addClass(page, { sectionId: SECTION_B, day: "Friday", time: "11:30 AM – 12:10 PM", subject: "Values Education" });
+    await expect(page.getByText(/^Values Education was added on Friday/)).toBeVisible();
   }
-  await page.goto(`/schedule/sections/${SECTION_B}`);
-  await page.getByRole("button", { name: "Submit for approval" }).click();
-  const submit = page.getByRole("dialog");
-  for (const box of await submit.getByRole("checkbox").all()) await box.check();
-  await submit.getByRole("button", { name: "Submit for approval" }).click();
-  await expect(page.getByText(/was sent to the Admin for approval/)).toBeVisible();
+  await submitFromTimetable(page, SECTION_B);
 
   await signIn(page, "admin@deped.gov.ph");
   await page.goto("/approvals");

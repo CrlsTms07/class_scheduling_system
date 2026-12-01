@@ -46,22 +46,32 @@ test("finds a section by its adviser", async ({ page }) => {
   await expect(page.getByRole("link", { name: /Grade 7 – Sample A/ })).toHaveCount(0);
 });
 
-test("the Schedule Plotter goes from the section (step 1) to its subjects (step 2) and teachers (step 3)", async ({ page }) => {
+test("the Schedule Plotter: classrooms (step 1), the week by day (step 2) with Add Schedule (Dec 2, 2026)", async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await signIn(page);
   await page.goto("/plotter");
   await expect(page.getByRole("heading", { level: 1, name: "Schedule Plotter" })).toBeVisible();
   const steps = page.getByRole("navigation", { name: "Steps" });
   await expect(steps.getByText("Step 1: Assign Section")).toBeVisible();
+  await expect(page.getByRole("tablist", { name: "Building" })).toBeVisible();
 
-  await page.getByRole("button", { name: /: Grade 7 – Sample B$/ }).click();
-  await expect(page).toHaveURL(/\/plotter\/sections\/\d+\/subjects$/);
-  await expect(steps.getByRole("link", { name: /Step 2: Assign Subject & Time Slots/ })).toHaveAttribute("aria-current", "step");
-  await expect(page.getByRole("button", { name: /^Save and assign teachers/ })).toBeVisible();
+  // "+ Section" opens the room, with the sections to tick.
+  await page.getByRole("link", { name: /^Add sections to room/ }).first().click();
+  await expect(page.getByRole("heading", { name: "Grade Level and Section List" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Add Section/ })).toBeVisible();
 
-  // Step 3: each placed subject gets its teacher here; the Teacher Loading page is gone.
-  await steps.getByRole("link", { name: /Step 3: Assign Teacher/ }).click();
-  await expect(page.getByRole("region", { name: "Assign teachers" })).toBeVisible();
+  // A section chip opens step 2: one card per day, and Add Schedule with Session and Break Time.
+  await page.goto("/plotter");
+  await page.getByRole("tablist", { name: "Building" }).getByRole("tab", { name: "Sample Building" }).click();
+  await page.getByRole("link", { name: /G7 – Sample B/ }).first().click();
+  await expect(page).toHaveURL(/\/plotter\/sections\/\d+\/schedule$/);
+  await expect(page.getByRole("heading", { name: /Section's Daily Schedule/ })).toBeVisible();
+  await page.getByRole("region", { name: "Monday" }).getByRole("button", { name: "Add Schedule" }).click();
+  await expect(page.getByRole("dialog").getByRole("tab")).toHaveText(["Session", "Break Time"]);
+  // Junior High: Monday to Thursday at once, or the day only; Friday has its own class hours.
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Monday – Thursday" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Monday only" })).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).last().click();
   await page.goto("/teacher-loading");
   await expect(page.getByRole("heading", { level: 1, name: "Teacher Loading" })).toHaveCount(0);
 });
@@ -74,7 +84,7 @@ test("shows each teacher's loads on the Teachers page", async ({ page }) => {
   await expect(page.getByText(/^\d+ of 5$/).first()).toBeVisible();
 });
 
-for (const [path, name, ready] of [["/schedule", "schedule", /Grade 7 – Sample A/], ["/plotter", "plotter", /^G7 – Sample A$/]]) {
+for (const [path, name, ready] of [["/schedule", "schedule", /Grade 7 – Sample A/], ["/plotter", "plotter", /^Put each section in its classroom/]]) {
   for (const [width, height] of [[360, 640], [844, 390], [1366, 768]]) {
     test(`${name} fits ${width}×${height} with large enough targets`, async ({ page }) => {
       await page.setViewportSize({ width, height });

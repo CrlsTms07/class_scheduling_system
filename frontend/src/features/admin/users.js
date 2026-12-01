@@ -4,7 +4,7 @@
  * Teacher"), each account's role, grade levels, teacher record and its department, the list of
  * departments (Nov 25, 2026), and deactivate, reactivate or delete.
  */
-import { h, replace } from "@/lib/dom.js";
+import { h, replace, onSearch } from "@/lib/dom.js";
 import { icon } from "@/components/icons.js";
 import { confirmAction, openDialog, setBusy } from "@/components/dialog.js";
 import { dataList } from "@/components/data-list.js";
@@ -150,7 +150,7 @@ export async function render(container) {
     drawDepartment();
   };
 
-  const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input", placeholder: "Name or email", "aria-label": "Search users", oninput: () => { ui.search = searchInput.value; draw(); } }));
+  const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input", placeholder: "Name or email", "aria-label": "Search users", oninput: onSearch((value) => { ui.search = value; draw(); }) }));
 
   replace(container, h("div", { class: "space-y-5 p-4 sm:p-6" }, pageHeader({ icon: "users", title: "Users & Roles", description: "Who may sign in, with which role, grade levels and department.", crumbs: [{ label: "Home", to: "/dashboard" }, { label: "Users & Roles" }], actions: [h("button", { type: "button", class: "btn btn-outline", onclick: () => editDepartments() }, icon("pencil"), "Edit departments")] }), content));
 

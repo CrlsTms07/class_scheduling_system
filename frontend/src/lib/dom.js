@@ -101,3 +101,20 @@ export function uid(prefix = "field") {
   return `${prefix}-${counter}`;
 }
 
+
+/**
+ * A search box's input handler that waits until the typing stops (250 ms) before redrawing, so the
+ * letters go in smoothly instead of the page redrawing on every one (Dec 2, 2026).
+ * @param {(value: string) => void} update
+ * @param {number} [wait]
+ * @returns {(event: Event) => void}
+ */
+export function onSearch(update, wait = 250) {
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  return (event) => {
+    const input = /** @type {HTMLInputElement} */ (event.target);
+    clearTimeout(timer);
+    timer = setTimeout(() => update(input.value), wait);
+  };
+}
