@@ -65,21 +65,39 @@ export function append(parent, children) {
  */
 export function replace(parent, ...children) {
   // A field being typed in (like a search box drawn again with its results) keeps its focus and
-  // caret, so typing never stops after each key (Nov 30, 2026).
+  // caret, so typing never stops after each key (Nov 30, 2026). Building the new layout around the same
+  // box already took it off the page (and its focus) before this runs, so the last typed-in field counts too.
   const active = document.activeElement;
-  const field = (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) && parent.contains(active) ? active : null;
+  const isField = (/** @type {unknown} */ node) => node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement;
+  const field = isField(active) && parent.contains(active) ? /** @type {HTMLInputElement} */ (active) : (!isField(active) && lastField && !lastField.isConnected ? lastField : null);
   const caret = field ? [field.selectionStart, field.selectionEnd] : null;
   parent.replaceChildren();
   append(parent, children);
-  if (field && field.isConnected && document.activeElement !== field) {
-    field.focus({ preventScroll: true });
+  // A box drawn anew (not the same element) takes over: same label, the text typed so far, the caret (Dec 2, 2026).
+  const label = field?.getAttribute("aria-label") ?? null;
+  const target = field && !field.isConnected ? (field.id ? parent.querySelector(`#${CSS.escape(field.id)}`) : label ? parent.querySelector(`[aria-label="${CSS.escape(label)}"]`) : null) : field;
+  if (field && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && document.activeElement !== target) {
+    if (target !== field) target.value = field.value;
+    target.focus({ preventScroll: true });
     try {
-      if (caret && caret[0] !== null) field.setSelectionRange(caret[0], caret[1]);
+      if (caret && caret[0] !== null) target.setSelectionRange(caret[0], caret[1]);
     } catch {
       // Some input types (number, email) have no caret to set.
     }
   }
 }
+
+/** The text field typed in last; forgotten when the user really leaves it (it is still on the page then). */
+/** @type {HTMLInputElement | HTMLTextAreaElement | null} */
+let lastField = null;
+document.addEventListener("focusin", (event) => {
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) lastField = event.target;
+});
+document.addEventListener("focusout", () => {
+  queueMicrotask(() => {
+    if (lastField?.isConnected && document.activeElement !== lastField) lastField = null;
+  });
+});
 
 /**
  * A text-only element, safe for any text from the API (it is never read as HTML).

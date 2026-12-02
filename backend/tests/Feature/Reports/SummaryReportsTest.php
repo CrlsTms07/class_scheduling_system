@@ -232,7 +232,7 @@ describe('co-adviser and the public copy', function () {
         expect($response->getContent())->not->toContain('Carla')->not->toContain('Santos');
     });
 
-    it('leaves the teachers and signatories out of the public form, and keeps them on the official one', function () {
+    it('names the teachers and rooms on the guest form, leaving the signatories out (Dec 2, 2026)', function () {
         $term = SchoolTerm::find($this->termId);
         $section = Section::find($this->honesty);
         $data = app(ReportService::class)->classProgramData($term, $section);
@@ -241,7 +241,7 @@ describe('co-adviser and the public copy', function () {
         $official = view('reports.class-program-jhs', [...$data, 'isPublic' => false])->render();
 
         expect($public)->toContain('Ana Reyes')->toContain('Co-Adviser')->toContain('Ben Cruz')->toContain('Math 7')
-            ->not->toContain('Carla Santos')->not->toContain('TEACHER')->not->toContain('Dana Principal');
+            ->toContain('Carla Santos')->toContain('TEACHER')->not->toContain('Dana Principal');
         expect($official)->toContain('Carla Santos')->toContain('TEACHER')->toContain('Dana Principal');
     });
 
@@ -254,7 +254,7 @@ describe('co-adviser and the public copy', function () {
         $public = view('reports.class-program-shs', [...$data, 'isPublic' => true])->render();
         $official = view('reports.class-program-shs', [...$data, 'isPublic' => false])->render();
 
-        expect($public)->not->toContain('Carla Santos')->toContain('Math 7');
+        expect($public)->toContain('Carla Santos')->toContain('Math 7');
         expect($official)->toContain('Carla Santos');
     });
 });

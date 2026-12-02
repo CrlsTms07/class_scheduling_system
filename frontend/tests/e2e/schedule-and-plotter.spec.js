@@ -117,3 +117,22 @@ for (const [path, name, ready] of [["/schedule", "schedule", /Grade 7 – Sample
     });
   }
 }
+
+test("search boxes keep typing and deleting while their results redraw (Dec 2, 2026)", async ({ page }) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await signIn(page);
+  for (const path of ["/subjects", "/teachers", "/sections", "/buildings", "/schedule", "/plotter"]) {
+    await page.goto(path);
+    const box = page.getByRole("searchbox").first();
+    await box.click();
+    await page.keyboard.type("Mathematics Science", { delay: 40 });
+    await page.waitForTimeout(400);
+    // Each Backspace comes after a redraw (250 ms after the last key): every one must still delete.
+    for (let index = 0; index < 8; index += 1) {
+      await page.keyboard.press("Backspace");
+      await page.waitForTimeout(320);
+    }
+    await expect(page.getByRole("searchbox").first(), path).toHaveValue("Mathematics");
+  }
+});

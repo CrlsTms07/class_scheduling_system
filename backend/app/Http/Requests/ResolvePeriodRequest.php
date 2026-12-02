@@ -38,6 +38,8 @@ class ResolvePeriodRequest extends FormRequest
 
     public function messages(): array
     {
-        return ['end_time.after' => 'The end time must be after the start time.'];
+        $time = fn ($value) => is_string($value) && preg_match('/^\d{2}:\d{2}$/', $value) ? \App\Support\ScheduleFormat::time($value) : $value;
+
+        return ['end_time.after' => 'The end time ('.$time($this->input('end_time')).') must be after the start time ('.$time($this->input('start_time')).').'];
     }
 }

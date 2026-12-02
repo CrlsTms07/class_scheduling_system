@@ -48,16 +48,18 @@
                         <td class="break" colspan="5">{{ $row['wide_break'] }}</td>
                     @else
                         @foreach ($weekly['days'] as $day)
+                            @continue(in_array($day['day'], $row['covered'] ?? [], true))
+                            @php $span = $row['spans'][$day['day']] ?? 1; @endphp
                             @if (isset($row['breaks'][$day['day']]))
-                                <td class="break">{{ $row['breaks'][$day['day']] }}</td>
+                                <td class="break" rowspan="{{ $span }}">{{ $row['breaks'][$day['day']] }}</td>
                             @else
-                                <td>
+                                <td rowspan="{{ $span }}">
                                     @if ($row['cells'][$day['day']])
                                         <span class="class-line class-section">{{ $row['cells'][$day['day']]['subject'] }}</span>
-                                        @unless ($isPublic ?? false)
-                                            <span class="class-line">{{ $row['cells'][$day['day']]['teacher'] }}</span>
-                                        @endunless
-                                        <span class="class-line">{{ $row['cells'][$day['day']]['room'] }}</span>
+                                        <span class="class-line">{{ $row['cells'][$day['day']]['teacher'] }}</span>
+                                        @if ($row['cells'][$day['day']]['room'])
+                                            <span class="class-line">{{ $row['cells'][$day['day']]['room'] }}</span>
+                                        @endif
                                     @endif
                                 </td>
                             @endif
@@ -66,17 +68,20 @@
                 </tr>
             @endforeach
             <tr>
-                <td class="total" colspan="2">Total Time Duration</td>
+                <td class="total">Total minutes/ hours per day</td>
+                <td class="total">{{ $weekly['block_total'] ?? '' }}</td>
                 @foreach ($weekly['days'] as $day)
                     <td class="total">{{ $weekly['totals'][$day['day']] }}</td>
                 @endforeach
             </tr>
+            {{-- The hours of each session and the DepEd orders, under the table as on the school's form. --}}
+            <tr>
+                <td class="session-note" colspan="2">@if ($weekly['sessions']['face_to_face'] ?? null){{ $weekly['sessions']['face_to_face'] }} - Face to Face @endif</td>
+                <td class="session-note" colspan="2">@if ($weekly['sessions']['async'] ?? null){{ $weekly['sessions']['async'] }} - Asynchronous Session @endif</td>
+                <td class="session-note note" colspan="{{ count($weekly['days']) - 2 }}">{{ $settings?->reference_note }}</td>
+            </tr>
         </tbody>
     </table>
-
-    @if ($settings?->reference_note)
-        <div class="week-total note">{{ $settings->reference_note }}</div>
-    @endif
 
     @unless ($isPublic ?? false)
         @include('reports.partials.signatures')

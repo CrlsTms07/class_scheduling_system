@@ -34,7 +34,7 @@ class PeriodService
         $end = substr($end, 0, 5);
 
         if ($end <= $start) {
-            throw ValidationException::withMessages(['end_time' => 'The end time must be after the start time.']);
+            throw ValidationException::withMessages(['end_time' => 'The end time ('.ScheduleFormat::time($end).') must be after the start time ('.ScheduleFormat::time($start).').']);
         }
 
         // Inside the hours of the section's shift (Junior High, Nov 22, 2026).

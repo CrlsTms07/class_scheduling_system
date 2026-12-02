@@ -558,6 +558,30 @@ most. These replace the earlier Nov 21 notes (master-data import and Setup Guide
 - **Day strip (Dec 2, 2026):** Junior High and Senior High show the minutes and hours of classes placed each day (like
   "390 mins · 6.5 hours"), with no "of 510 mins": class times are free, so a day has no one total; the flags and the MATATAG
   targets say when a subject is complete.
+- **Later on Dec 2, 2026:**
+  - Drop-down lists open upward when the form would cut them off (the Term list of Add a subject shows every term
+    of the school year: Whole year, then each term the Admin set).
+  - The Senior High Class Program cuts its rows where a class starts or ends (6:00 – 7:00, 7:00 – 8:00, 8:00 – 10:00);
+    a longer class spans its rows, so HGP at 7:00 – 8:00 sits inside the 6:00 – 8:00 block. Each bell schedule is cut
+    by its own days only.
+  - The Schedule Plotter shows "Set up first" (1 Teachers, 2 Subjects, 3 Sections, 4 Rooms & Buildings) until each has
+    records.
+  - Step 2 has Edit beside each class and BREAK (the same form, filled in; a BREAK is shared by the session).
+  - Error messages say exactly what is wrong (which time, which field, and "Did you mean 12:20 PM?").
+  - The guest Class Program download names the teacher and the room (building – room) of each class, and the
+    adviser names are no longer in italics. Signatures stay off the guest copy; the guest page itself still names
+    only the adviser and co-adviser (replaces part of the Nov 7, 2026 decision).
+- **Printed Class Programs, as on the school's forms (Dec 2, 2026):**
+  - Senior High: each row its own TIME and NO. OF MINUTES with a line between (6:00 - 7:00 and 7:00 - 8:00), so HGP
+    lines up with its own time while a 6:00 - 8:00 class spans both rows; no "Asynchronous" under the teachers (the ASYNCHRONOUS SESSION banner says it);
+    "Total minutes/ hours per day" as "450 minutes / 7.5 hours" (classes only, breaks not counted), with the
+    NO. OF MINUTES column added up; a last row with the face-to-face hours, the asynchronous hours and the DepEd orders.
+  - Junior High: the totals box with the bell schedules one per line in the top right cell and the DepEd orders under
+    them; the 2 × 2 signatures with each label right before its name, space between the two sides, positions not in italics.
+  - The page number ("1 of 1") sits inside the Page box of the footer.
+  - Rooms & Buildings: the Room Name help reads "Like Computer Laboratory, Science Laboratory, Culinary Room."
+- **Search boxes (Dec 2, 2026):** typing a lot and holding Backspace go on without stopping while the results redraw
+  (`replace()` in `lib/dom.js` gives the focus and caret back to the box, even when the new layout already took it).
 
 ## Open questions for the client
 

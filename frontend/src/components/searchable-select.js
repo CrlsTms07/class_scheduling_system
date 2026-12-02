@@ -250,8 +250,31 @@ export function searchableSelect({ label, options, value = null, placeholder = "
     const enabled = items.filter((option) => !option.disabled);
     active = Math.max(0, enabled.findIndex((option) => String(option.value) === String(current)));
     drawList();
+    placePanel();
     search.focus();
     document.addEventListener("pointerdown", onOutside);
+  };
+
+  /** Opens upward when the form or the screen would cut the list off below (Dec 2, 2026). */
+  const placePanel = () => {
+    panel.classList.add("top-full", "mt-1");
+    panel.classList.remove("bottom-full", "mb-1");
+    let clip = window.innerHeight;
+    let top = 0;
+    for (let node = wrapper.parentElement; node; node = node.parentElement) {
+      if (/(auto|scroll|hidden)/.test(getComputedStyle(node).overflowY)) {
+        const box = node.getBoundingClientRect();
+        clip = Math.min(clip, box.bottom);
+        top = Math.max(top, box.top);
+        break;
+      }
+    }
+    const below = clip - panel.getBoundingClientRect().top;
+    const above = wrapper.getBoundingClientRect().top - top;
+    if (panel.offsetHeight > below && panel.offsetHeight <= above) {
+      panel.classList.remove("top-full", "mt-1");
+      panel.classList.add("bottom-full", "mb-1");
+    }
   };
 
   const closeList = () => {

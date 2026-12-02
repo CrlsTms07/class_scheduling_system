@@ -35,6 +35,8 @@ export async function render(container) {
   let map = null;
   /** @type {import("@/lib/schedule-map.js").SectionSummary[]} */
   let sections = [];
+  /** How many of each setup record there are, for "Set up first" (Dec 2, 2026). */
+  let counts = { teachers: 0, subjects: 0 };
 
   const content = h("div", { class: "space-y-4" }, skeletonList(4));
   const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input pl-10", placeholder: "Room or section", "aria-label": "Search rooms and sections", oninput: onSearch((value) => { ui.search = value; draw(); }) }));
@@ -59,8 +61,42 @@ export async function render(container) {
   /** A section chip: opens step 2 for it. @param {import("@/lib/schedule-map.js").SectionSummary} section */
   const chip = (section) => h("a", { href: `/plotter/sections/${section.id}/schedule`, class: "inline-flex min-h-11 items-center gap-1 rounded-full bg-surface-muted px-3 text-sm font-medium hover:bg-brand-soft hover:text-brand", title: "Set its schedule" }, `G${section.grade} – ${section.name}`, icon("external", "size-3"));
 
+  /** The setup pages, in their order; the plotter waits until each has records (Dec 2, 2026). */
+  const setupFirst = () => {
+    if (!map) return null;
+    const rooms = map.buildings.reduce((total, building) => total + building.rooms.length, 0);
+    const steps = [
+      { label: "Teachers", text: "the teaching personnel", href: "/teachers", icon: /** @type {const} */ ("users"), count: counts.teachers },
+      { label: "Subjects", text: "the subjects of the school year", href: "/subjects", icon: /** @type {const} */ ("book"), count: counts.subjects },
+      { label: "Sections", text: "the sections, with their advisers", href: "/sections", icon: /** @type {const} */ ("users"), count: sections.length },
+      { label: "Rooms & Buildings", text: "the buildings and their classrooms", href: "/buildings", icon: /** @type {const} */ ("building"), count: rooms },
+    ];
+    const next = steps.find((step) => step.count === 0);
+    if (!next) return null;
+    return h(
+      "section",
+      { class: "card space-y-4 p-5", "aria-label": "Set up first" },
+      h("div", null, h("h2", { class: "text-lg font-semibold" }, "Set up first"), h("p", { class: "text-sm text-muted-foreground" }, "The schedule is made from these records. Add them in this order, then come back here.")),
+      h("ol", { class: "space-y-2" }, steps.map((step, index) => {
+        const isDone = step.count > 0;
+        return h(
+          "li",
+          { class: `flex flex-wrap items-center gap-3 rounded-lg border p-3 ${step === next ? "border-brand bg-brand-soft/40" : ""}` },
+          h("span", { class: `grid size-9 shrink-0 place-items-center rounded-full text-sm font-bold ${isDone ? "bg-success text-white" : "bg-surface-muted"}`, "aria-hidden": "true" }, isDone ? icon("check", "size-4") : String(index + 1)),
+          h("div", { class: "min-w-0 flex-1" }, h("p", { class: "font-medium" }, `${index + 1}. ${step.label}`), h("p", { class: "text-small text-muted-foreground" }, isDone ? `Done: ${step.count} added.` : `Not yet: add ${step.text}.`)),
+          isDone ? null : h("a", { href: step.href, class: `btn ${step === next ? "btn-primary" : "btn-outline"}` }, icon(step.icon), `Open ${step.label}`),
+        );
+      })),
+    );
+  };
+
   const draw = () => {
     if (!map) return;
+    const notReady = setupFirst();
+    if (notReady) {
+      replace(content, notReady);
+      return;
+    }
     const buildings = map.buildings;
     if (buildings.length === 0) {
       replace(content, emptyState({ title: "No rooms yet", text: "Add the buildings and rooms on the Rooms & Buildings page first.", action: h("a", { href: "/buildings", class: "btn btn-primary" }, icon("building"), "Open Rooms & Buildings") }));
@@ -103,7 +139,8 @@ export async function render(container) {
 
   const load = async () => {
     try {
-      [map, sections] = await Promise.all([getScheduleMap(term.id), getSections(term.id)]);
+      const [loadedMap, loadedSections, teachers, subjects] = await Promise.all([getScheduleMap(term.id), getSections(term.id), getRecords(`/terms/${term.id}/teachers`), getRecords(`/school-years/${term.school_year.id}/subjects`)]);
+      [map, sections, counts] = [loadedMap, loadedSections, { teachers: teachers.length, subjects: subjects.length }];
       draw();
     } catch (error) {
       replace(content, h("p", { role: "alert", class: "text-danger" }, errorMessage(error)));

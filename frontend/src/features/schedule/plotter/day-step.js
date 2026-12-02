@@ -95,7 +95,12 @@ export async function render(container, { params, navigate }) {
 
   /* ---------- Add Schedule: a class, a BREAK or an asynchronous class, on one day ---------- */
 
-  const addSchedule = async (/** @type {number} */ day) => {
+  /**
+   * Add Schedule, or Edit (Dec 2, 2026) a class or a BREAK already there: the same form, filled in.
+   * @param {number} day
+   * @param {{ entry?: import("@/lib/schedule.js").ScheduleEntry, slot?: import("@/lib/schedule.js").TimeSlot } | null} [editing]
+   */
+  const addSchedule = async (day, editing = null) => {
     /** @type {import("@/api/teacher-loading.js").SectionLoading} */
     let data;
     try {
@@ -106,8 +111,19 @@ export async function render(container, { params, navigate }) {
     }
     const isShs = plotter.section.level === "SHS";
     // Junior High: Monday to Thursday share one bell schedule, so a class can go on all four at once.
-    const canGroup = !isShs && day <= 4;
-    const state = { kind: /** @type {"session" | "break" | "async"} */ ("session"), days: canGroup ? [1, 2, 3, 4] : [day], hoursOpen: false, subjectId: /** @type {number | null} */ (null), teacherId: /** @type {number | null} */ (null), label: "" };
+    const canGroup = !isShs && day <= 4 && !editing;
+    const oldEntry = editing?.entry ?? null;
+    const oldBreak = editing?.slot ?? null;
+    const state = {
+      kind: /** @type {"session" | "break" | "async"} */ (oldBreak ? "break" : oldEntry?.is_async ? "async" : "session"),
+      days: canGroup ? [1, 2, 3, 4] : [day],
+      hoursOpen: false,
+      subjectId: /** @type {number | null} */ (plotter.loading.find((item) => item.id === oldEntry?.section_subject_id)?.subject_id ?? null),
+      teacherId: /** @type {number | null} */ (plotter.loading.find((item) => item.id === oldEntry?.section_subject_id)?.teacher_id ?? null),
+      label: oldBreak?.label ?? "",
+    };
+    // What is being edited is not in the way of its own new time.
+    const others = { ...plotter, entries: plotter.entries.filter((entry) => entry !== oldEntry), patterns: plotter.patterns.map((pattern) => ({ ...pattern, slots: pattern.slots.filter((slot) => slot.id !== oldBreak?.id) })) };
     const daysText = () => (state.days.length > 1 ? "Monday – Thursday" : DAY_NAMES[state.days[0]]);
     // Priority subjects (like PE and HGP) come first.
     const subjects = [...data.rows.map((row) => ({ id: row.subject_id, name: row.subject, isPriority: row.is_priority, teacherId: row.teacher_id, teacher: row.teacher })), ...data.addable.map((item) => ({ id: item.id, name: item.name, isPriority: !!item.is_priority, teacherId: null, teacher: null }))].sort((a, b) => Number(b.isPriority) - Number(a.isPriority) || a.name.localeCompare(b.name));
@@ -115,16 +131,17 @@ export async function render(container, { params, navigate }) {
     const errorBox = h("div", { role: "alert", "aria-live": "assertive" });
     const fields = h("div", { class: "space-y-4" });
     const timeError = h("div", { "aria-live": "polite" });
-    const submit = /** @type {HTMLButtonElement} */ (h("button", { type: "button", class: "btn btn-primary" }, "Submit"));
+    const submit = /** @type {HTMLButtonElement} */ (h("button", { type: "button", class: "btn btn-primary" }, editing ? "Save changes" : "Submit"));
     /** Said as soon as the times are chosen: a time already used, cutting into a class hour, and so on. */
     const checkTime = () => {
-      const problem = addTimeProblem(plotter, { days: state.days, start: start.getValue(), end: end.getValue(), kind: state.kind });
+      const problem = addTimeProblem(others, { days: state.days, start: start.getValue(), end: end.getValue(), kind: state.kind });
       replace(timeError, problem ? h("p", { role: "alert", class: "rounded-lg border border-danger/40 bg-danger/5 p-3 text-sm text-danger" }, problem) : null);
       submit.disabled = !!problem;
       return problem;
     };
-    const start = timePicker({ label: "Start Time", onChange: () => checkTime() });
-    const end = timePicker({ label: "End Time", onChange: () => checkTime() });
+    const was = oldEntry ?? oldBreak;
+    const start = timePicker({ label: "Start Time", value: was ? was.start_time.slice(0, 5) : null, onChange: () => checkTime() });
+    const end = timePicker({ label: "End Time", value: was ? was.end_time.slice(0, 5) : null, onChange: () => checkTime() });
     const showError = (/** @type {import("@/lib/dom.js").Child} */ message) => replace(errorBox, message ? h("div", { class: "rounded-lg border border-danger/40 bg-danger/5 p-3 text-sm text-danger" }, message) : null);
 
     // The class hours other sections of this session already use that day: tap one to fill the times.
@@ -200,7 +217,7 @@ export async function render(container, { params, navigate }) {
       return select;
     };
 
-    const labelInput = /** @type {HTMLInputElement} */ (h("input", { id: "break-label", class: "input", placeholder: "e.g. Recess, Lunch break", oninput: () => { state.label = labelInput.value; } }));
+    const labelInput = /** @type {HTMLInputElement} */ (h("input", { id: "break-label", class: "input", placeholder: "e.g. Recess, Lunch break", value: state.label, oninput: () => { state.label = labelInput.value; } }));
     const drawFields = () => {
       replace(
         fields,
@@ -216,24 +233,37 @@ export async function render(container, { params, navigate }) {
       checkTime();
     };
 
-    const tabs = /** @type {const} */ ([["session", "Session"], ["break", "Break Time"], ...(isShs ? /** @type {const} */ ([["async", "Asynchronous"]]) : [])]);
-    const tabBar = h("div", { role: "tablist", "aria-label": "What to add", class: `grid gap-1 rounded-xl bg-surface-muted p-1 ${isShs ? "grid-cols-3" : "grid-cols-2"}` });
+    // Editing keeps the kind: a BREAK stays a BREAK, a class stays a class.
+    const tabs = /** @type {const} */ ([["session", "Session"], ["break", "Break Time"], ...(isShs ? /** @type {const} */ ([["async", "Asynchronous"]]) : [])]).filter(([kind]) => (oldBreak ? kind === "break" : oldEntry ? kind !== "break" : true));
+    const tabBar = h("div", { role: "tablist", "aria-label": "What to add", class: `grid gap-1 rounded-xl bg-surface-muted p-1 ${["grid-cols-1", "grid-cols-1", "grid-cols-2", "grid-cols-3"][tabs.length]}` });
     const drawTabs = () => replace(tabBar, tabs.map(([kind, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(state.kind === kind), class: `btn ${state.kind === kind ? "bg-surface shadow-sm" : "text-muted-foreground"}`, onclick: () => { state.kind = kind; showError(null); drawTabs(); drawFields(); } }, label)));
 
     const save = async () => {
       showError(null);
       const from = start.getValue();
       const to = end.getValue();
-      if (!from || !to) return showError("Choose the start and end time.");
+      if (!from && !to) return showError("Choose the start time and the end time: the hour, the minutes, and AM or PM.");
+      if (!from) return showError("Choose the start time: the hour and the minutes.");
+      if (!to) return showError("Choose the end time: the hour and the minutes.");
       if (checkTime()) return;
-      if (state.kind !== "break" && (!state.subjectId || !state.teacherId)) return showError("Choose the subject and the teacher.");
+      if (state.kind !== "break" && !state.subjectId) return showError(subjects.length ? "Choose the subject of this class." : "There are no subjects yet. Add them on the Subjects page first.");
+      if (state.kind !== "break" && !state.teacherId) return showError(`Choose the teacher of ${subjects.find((item) => item.id === state.subjectId)?.name ?? "this subject"}.`);
       if (state.kind === "session" && !plotter.section.home_room_id) return showError("This section has no classroom yet. Put it in a room in step 1 first.");
       setBusy(submit, true, "Saving...");
       try {
-        if (state.kind === "break") {
+        if (oldBreak) {
+          // A BREAK belongs to the session's class hours: every section of the session gets the new time.
+          await changeRecord(`/time-slots/${oldBreak.id}`, "PUT", { is_break: true, label: state.label.trim() || "BREAK", start_time: from, end_time: to });
+          toast.success(`The BREAK is now ${timeRange(from, to)}.`);
+        } else if (state.kind === "break") {
           await resolvePeriod(termId, sectionId, { days: state.days, start_time: from, end_time: to, is_break: true, label: state.label.trim() || "BREAK" });
           toast.success(`A BREAK was added on ${daysText()}, ${timeRange(from, to)}.`);
         } else {
+          // A new time: the old class comes off first (it would clash with itself), and goes back if the new one is refused.
+          const oldSlot = oldEntry ? slotOf(day, oldEntry.start_time.slice(0, 5)) : undefined;
+          const isMoved = !!oldEntry && (oldEntry.start_time.slice(0, 5) !== from || oldEntry.end_time.slice(0, 5) !== to);
+          if (isMoved && oldSlot) await clearSlot(termId, sectionId, { slotId: oldSlot.id, days: [day] });
+          try {
           const subject = subjects.find((item) => item.id === state.subjectId);
           if (subject?.teacherId !== state.teacherId) await assignTeacher(termId, sectionId, Number(state.subjectId), state.teacherId);
           const loadingId = (await getPlotter(termId, sectionId)).loading.find((item) => item.subject_id === state.subjectId)?.id;
@@ -245,7 +275,11 @@ export async function render(container, { params, navigate }) {
           const bySlot = new Map();
           for (const item of state.days) bySlot.set(slots[String(item)], [...(bySlot.get(slots[String(item)]) ?? []), item]);
           for (const [slotId, days] of bySlot) await assignSlot(termId, sectionId, { slotId, section_subject_id: loadingId, room_id: state.kind === "async" ? null : plotter.section.home_room_id, days });
-          toast.success(`${subject?.name} was added on ${daysText()}, ${timeRange(from, to)}.`);
+          toast.success(`${subject?.name} was ${oldEntry ? "saved" : "added"} on ${daysText()}, ${timeRange(from, to)}.`);
+          } catch (error) {
+            if (isMoved && oldSlot && oldEntry?.section_subject_id) await assignSlot(termId, sectionId, { slotId: oldSlot.id, section_subject_id: oldEntry.section_subject_id, room_id: oldEntry.room_id, days: [day] }).catch(() => undefined);
+            throw error;
+          }
         }
         close();
       } catch (error) {
@@ -257,8 +291,8 @@ export async function render(container, { params, navigate }) {
     submit.onclick = save;
 
     const { close } = openDialog({
-      title: canGroup ? "Add Schedule" : `Add Schedule for ${DAY_NAMES[day]}`,
-      description: "Fill out all the required fields to add a schedule.",
+      title: oldBreak ? `Edit the BREAK on ${DAY_NAMES[day]}` : oldEntry ? `Edit ${oldEntry.subject ?? "the class"} on ${DAY_NAMES[day]}` : canGroup ? "Add Schedule" : `Add Schedule for ${DAY_NAMES[day]}`,
+      description: oldBreak ? "The BREAK is shared by every section of this session on these days." : editing ? "Change what you need, then save." : "Fill out all the required fields to add a schedule.",
       body: h("div", { class: "space-y-4" }, tabBar, errorBox, fields),
       footer: [h("button", { type: "button", class: "btn btn-outline", onclick: () => close() }, "Close"), submit],
     });
@@ -313,7 +347,11 @@ export async function render(container, { params, navigate }) {
                             h("p", { class: "flex flex-wrap items-center gap-2" }, h("span", { class: "font-semibold" }, row.entry.subject ?? "Activity"), row.entry.room ? h("span", { class: "badge bg-brand text-white" }, row.entry.room) : h("span", { class: "badge bg-sky-100 text-sky-900 dark:bg-sky-900 dark:text-sky-100" }, "Asynchronous")),
                             h("p", { class: "text-sm text-muted-foreground" }, row.entry.teacher ?? "No teacher yet"),
                           ),
-                      plotter.can_edit ? h("button", { type: "button", class: "btn btn-outline", "aria-label": `Delete ${row.kind === "break" ? "the BREAK" : row.entry.subject ?? "class"} at ${formatTime(row.start)}`, onclick: () => (row.kind === "break" ? removeBreak(row.slot) : removeClass(day, row.entry)) }, icon("trash"), "Delete") : null,
+                      plotter.can_edit
+                        ? h("div", { class: "flex gap-2" },
+                            h("button", { type: "button", class: "btn btn-outline", "aria-label": `Edit ${row.kind === "break" ? "the BREAK" : row.entry.subject ?? "class"} at ${formatTime(row.start)}`, onclick: () => addSchedule(day, row.kind === "break" ? { slot: row.slot } : { entry: row.entry }) }, icon("pencil"), "Edit"),
+                            h("button", { type: "button", class: "btn btn-outline", "aria-label": `Delete ${row.kind === "break" ? "the BREAK" : row.entry.subject ?? "class"} at ${formatTime(row.start)}`, onclick: () => (row.kind === "break" ? removeBreak(row.slot) : removeClass(day, row.entry)) }, icon("trash"), "Delete"))
+                        : null,
                     ),
                   ),
                 ),

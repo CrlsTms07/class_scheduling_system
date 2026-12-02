@@ -80,7 +80,8 @@ it('is not flagged for having no room, and prints under an ASYNCHRONOUS SESSION 
     $rows = collect($data['weekly']['rows']);
     expect($rows->firstWhere('async_banner', true)['time'])->toContain('1:20')
         ->and($rows->where('async_banner', true))->toHaveCount(1)
-        ->and($rows->firstWhere('async_banner', true)['cells'][1]['room'])->toBe('Asynchronous');
+        // The banner says it; the class shows no room line (Dec 2, 2026).
+        ->and($rows->firstWhere('async_banner', true)['cells'][1]['room'])->toBeNull();
 });
 
 it('marks a period asynchronous only for Senior High, and never a break', function () {

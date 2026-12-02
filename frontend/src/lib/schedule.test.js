@@ -203,7 +203,9 @@ describe("addTimeProblem (Add Schedule, said while choosing the time)", () => {
 
   it("waits for both times, and wants the end after the start", () => {
     expect(addTimeProblem(week, { days: [1], start: "08:00", end: null, kind: "session" })).toBeNull();
-    expect(check([1], "08:00", "07:30")).toBe("The end time must be after the start time.");
+    expect(check([1], "08:00", "07:30")).toBe("The end time (7:30 AM) is before the start time (8:00 AM).");
+    expect(check([1], "10:20", "00:20")).toBe("The end time (12:20 AM) is before the start time (10:20 AM). Did you mean 12:20 PM? Tap PM under End Time.");
+    expect(check([1], "08:00", "08:00")).toBe("The start and end time are the same (8:00 AM). Choose an end time after 8:00 AM.");
   });
   it("keeps inside the session", () => {
     expect(check([5], "11:45", "12:30")).toMatch(/ends at 12:20 PM/);
