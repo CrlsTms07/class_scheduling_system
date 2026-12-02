@@ -44,7 +44,7 @@ export async function render(container) {
       title: room ? `Edit room ${room.room_number}` : `Add a room to ${building.name}`,
       fields: [
         { name: "room_number", label: "Room number", required: true, value: room?.room_number, check: (value) => ((building.rooms ?? []).some((/** @type {any} */ other) => other.id !== room?.id && sameName(String(other.room_number), String(value))) ? `${building.name} already has room ${String(value).trim()}.` : null) },
-        { name: "room_name", label: "Room Name", value: room?.room_name, help: "Like Science Lab" },
+        { name: "room_name", label: "Room Name", value: room?.room_name, help: "Like Computer Laboratory, Science Laboratory, Culinary Room." },
         { name: "capacity", label: "Capacity", type: "number", min: 1, max: 200, value: room?.capacity, help: "How many students fit" },
         { name: "in_charge", label: "In charge", value: room?.in_charge, help: "Who looks after the room" },
         { name: "is_active", label: "In use", type: "checkbox", value: room ? room.is_active : true, help: "Rooms not in use are not offered on schedules." },

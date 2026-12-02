@@ -3,7 +3,7 @@
  * Rules and words of the schedule screens: day names, statuses, colors, which period holds what,
  * and which periods a class may go to (UI requirement 6, confirmed Nov 17, 2026).
  */
-import { minutesBetween, timeRange } from "./time.js";
+import { formatTime, minutesBetween, timeRange } from "./time.js";
 import { shiftHoursProblem } from "./shifts.js";
 
 /**
@@ -12,7 +12,7 @@ import { shiftHoursProblem } from "./shifts.js";
  * @typedef {{ sessions: number, minutes: number, async_minutes?: number }} SubjectTarget  the weekly target: Junior High (MATATAG, a guide
  *   only) or Senior High (face-to-face blocks plus asynchronous minutes, checked; Nov 22, 2026)
  * @typedef {{ id: number, subject_id: number, teacher_id: number | null, subject: string, is_priority: boolean, required_minutes: number | null, scheduled_minutes: number, scheduled_async_minutes?: number, teacher: string | null, target?: SubjectTarget | null, days_placed?: number }} Loading
- * @typedef {{ id: number, day: number, start_time: string, end_time: string, status: "draft" | "pending" | "approved" | "rejected", section_subject_id: number | null, activity_id: number | null, subject: string | null, teacher: string | null, room_id: number | null, room: string | null }} ScheduleEntry
+ * @typedef {{ id: number, day: number, start_time: string, end_time: string, status: "draft" | "pending" | "approved" | "rejected", section_subject_id: number | null, activity_id: number | null, subject: string | null, teacher: string | null, room_id: number | null, room: string | null, is_async?: boolean }} ScheduleEntry
  * @typedef {{ key: string, type: string, severity: "red" | "amber", message: string, blocking: boolean, acknowledged: boolean, section_subject_id?: number }} ScheduleFlag
  * @typedef {"not_started" | "draft" | "pending" | "approved" | "rejected"} ScheduleStatus
  * @typedef {object} Plotter
@@ -421,7 +421,14 @@ export const FLAG_FIXES = {
  */
 export function addTimeProblem(plotter, { days, start, end, kind }) {
   if (!start || !end) return null;
-  if (minutesBetween(start, end) <= 0) return "The end time must be after the start time.";
+  if (start === end) return `The start and end time are the same (${formatTime(start)}). Choose an end time after ${formatTime(start)}.`;
+  if (minutesBetween(start, end) < 0) {
+    // Often only AM or PM was left as it was, like 10:20 AM to 12:20 AM.
+    const hour = Number(end.slice(0, 2));
+    const flipped = `${String(hour < 12 ? hour + 12 : hour - 12).padStart(2, "0")}${end.slice(2)}`;
+    const hint = minutesBetween(start, flipped) > 0 && minutesBetween(start, flipped) <= 360 ? ` Did you mean ${formatTime(flipped)}? Tap ${hour < 12 ? "PM" : "AM"} under End Time.` : "";
+    return `The end time (${formatTime(end)}) is before the start time (${formatTime(start)}).${hint}`;
+  }
   const outside = shiftHoursProblem(plotter.section.shift_window, start, end);
   if (outside) return outside;
   const overlaps = (/** @type {{ start_time: string, end_time: string }} */ item) => item.start_time.slice(0, 5) < end && item.end_time.slice(0, 5) > start;
