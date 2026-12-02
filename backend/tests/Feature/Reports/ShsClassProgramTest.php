@@ -85,15 +85,15 @@ it('prints the same break on all days as one wide row', function () {
     expect(shsData($this)['weekly']['rows'][1]['wide_break'])->toBe('BREAK TIME');
 });
 
-it('counts breaks in the total of a day with classes, like the official form', function () {
+it('counts the minutes of classes in the total of a day, breaks not counted, like the official form (Dec 2, 2026)', function () {
     shsEntry($this, 1);
     shsEntry($this, 1, '08:30', '10:30');
     shsEntry($this, 2);
 
     $totals = shsData($this)['weekly']['totals'];
 
-    expect($totals[1])->toBe('4 hours 30 minutes')
-        ->and($totals[2])->toBe('2 hours 30 minutes')
+    expect($totals[1])->toBe('240 minutes / 4 hours')
+        ->and($totals[2])->toBe('120 minutes / 2 hours')
         ->and($totals[3])->toBe('–');
 });
 
@@ -163,4 +163,25 @@ it('keeps a Master Teacher to their grade levels', function () {
 
     $this->get("/api/terms/{$this->termId}/sections/{$outside}/class-program.pdf")->assertForbidden();
     $this->get("/api/terms/{$this->termId}/sections/{$outside}/class-program.csv")->assertForbidden();
+});
+
+it('cuts the rows where a class starts or ends, and a longer class spans them (Dec 2, 2026)', function () {
+    // Tuesday 6:00 – 8:00, and Monday's own 7:00 – 8:00 (like HGP), in overlapping class hours.
+    DB::table('time_slots')->insert(['day_pattern_id' => DB::table('day_patterns')->value('id'), 'period_no' => 3, 'start_time' => '07:00', 'end_time' => '08:00', 'is_break' => false]);
+    shsEntry($this, 2);
+    shsEntry($this, 1, '07:00', '08:00');
+
+    $rows = shsData($this)['weekly']['rows'];
+
+    expect(collect($rows)->pluck('time')->take(3)->all())->toBe(['6:00 - 7:00', '7:00 - 8:00', '8:00 - 8:30'])
+        ->and($rows[0]['spans'][2])->toBe(2)
+        ->and($rows[0]['cells'][1])->toBeNull()
+        ->and($rows[1]['covered'])->toContain(2)
+        ->and($rows[1]['cells'][1]['subject'])->toBe('Gen Bio')
+        ->and($rows[2]['wide_break'])->toBe('BREAK TIME')
+        // Each row its own time and minutes.
+        ->and([$rows[0]['minutes'], $rows[1]['minutes']])->toBe([60, 60]);
+
+    $html = view('reports.class-program-shs', [...shsData($this), 'isPublic' => false])->render();
+    expect($html)->toContain('rowspan="2"');
 });

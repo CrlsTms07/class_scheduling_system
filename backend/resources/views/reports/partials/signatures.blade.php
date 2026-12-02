@@ -26,10 +26,12 @@
         @for ($i = 0; $i < $half; $i++)
             <tr>
                 @foreach ([$left[$i] ?? null, $right[$i] ?? null] as $signatory)
-                    <td>
+                    @unless ($loop->first)
+                        <td width="6%"></td>
+                    @endunless
+                    <td width="{{ $loop->first ? '40%' : '54%' }}">
                         @if ($signatory)
-                            {{ $signatory['label'] }}:&nbsp;
-                            <span class="signatory-name">{{ $signatory['name'] }}</span>@if ($signatory['position']),
+                            {{ $signatory['label'] }}:&nbsp;<span class="signatory-name">{{ $signatory['name'] }}</span>@if ($signatory['position']),
                                 <span class="signatory-position">{{ $signatory['position'] }}</span>@endif
                         @endif
                     </td>

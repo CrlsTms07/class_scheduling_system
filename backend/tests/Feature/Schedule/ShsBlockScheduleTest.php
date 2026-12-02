@@ -173,9 +173,10 @@ describe('the weekly minutes of a Senior High subject', function () {
         placeBlock($this, $this->blockA, 1);
 
         $data = app(\App\Services\ReportService::class)->classProgramData($this->term, $this->section->fresh());
-        $block = collect($data['weekly']['rows'])->first(fn ($row) => str_starts_with((string) $row['time'], '6:00'));
-
-        expect($block['cells'][1]['subject'] ?? null)->toBe('Homeroom Guidance');
+        // Its own row inside the 6:00 – 8:00 block: 7:00 – 8:00 (Dec 2, 2026).
+        $rows = collect($data['weekly']['rows']);
+        expect($rows->firstWhere('time', '7:00 - 8:00')['cells'][1]['subject'] ?? null)->toBe('Homeroom Guidance')
+            ->and($rows->firstWhere('time', '6:00 - 7:00')['cells'][1] ?? null)->toBeNull();
     });
 
     it('moves a Homeroom class to another block and still takes only 60 minutes there', function () {

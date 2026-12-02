@@ -18,7 +18,7 @@
         .office { font-size: 8pt; font-weight: bold; }
         hr.rule { border: 0; border-top: 1.2pt solid #000; margin: 4pt 0 3pt 0; }
         .title { text-align: center; font-weight: bold; font-size: 11pt; line-height: 1.2; }
-        .adviser { font-style: italic; }
+        .adviser { font-style: normal; }
 
         /* The schedule. */
         table.program { width: 100%; border-collapse: collapse; margin-top: 4pt; }
@@ -36,15 +36,17 @@
         table.totals { width: 100%; border-collapse: collapse; }
         table.totals td { border: 0.6pt solid #000; padding: 2pt 4pt; vertical-align: top; font-size: 9pt; }
         table.totals td.value { font-weight: bold; vertical-align: middle; }
-        table.totals td.patterns { text-align: center; }
+        table.totals td.patterns { text-align: center; padding: 0; }
+        table.totals .pattern-line { padding: 2pt 4pt; }
+        table.totals .pattern-line + .pattern-line { border-top: 0.6pt solid #000; }
         table.totals .note { font-style: italic; text-align: left; }
         .note { font-style: italic; }
 
         /* Signatures, 2 × 2. */
         table.signatures { width: 100%; margin-top: 12pt; }
-        table.signatures td { width: 50%; padding: 9pt 6pt; vertical-align: top; font-size: 9pt; }
+        table.signatures td { padding: 9pt 6pt; vertical-align: top; font-size: 9pt; }
         .signatory-name { font-weight: bold; text-transform: uppercase; }
-        .signatory-position { font-style: italic; }
+        .signatory-position { font-style: normal; }
 
         /* Footer: logos, contacts and the document control block. */
         .footer { position: fixed; bottom: -66pt; left: 0; right: 0; }
@@ -63,6 +65,7 @@
         table.grid th { background: #d0d0d0; }
         table.grid td.total { font-weight: bold; background: #eeeeee; }
         table.grid td.break { background: #c4c4c4; font-weight: bold; }
+        table.grid td.session-note { text-align: left; font-size: 7.5pt; }
         .class-line { display: block; }
         .class-section { font-weight: bold; }
         .details { text-align: center; font-size: 8pt; margin-top: 2pt; }

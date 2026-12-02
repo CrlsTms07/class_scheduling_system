@@ -18,7 +18,7 @@ class ReportService
     public function __construct(private ReportSettingsService $settings) {}
 
     /**
-     * @param  bool  $isPublic  the public copy names only the adviser and co-adviser
+     * @param  bool  $isPublic  the guest copy: teachers and rooms, no signatures (Dec 2, 2026)
      */
     public function classProgramPdf(SchoolTerm $term, Section $section, bool $isPublic = false): string
     {
@@ -41,7 +41,8 @@ class ReportService
 
         $pdf->render();
 
-        [$x, $y] = $orientation === 'landscape' ? [787, 566] : [541, 806];
+        // Inside the Page box of the footer's document control block (measured on the A4 form, Dec 2, 2026).
+        [$x, $y] = $orientation === 'landscape' ? [787, 566] : [541.6, 800];
         $pdf->getCanvas()->page_text($x, $y, '{PAGE_NUM} of {PAGE_COUNT}', null, 6.5, [0, 0, 0]);
 
         return $pdf->output();
@@ -130,6 +131,7 @@ class ReportService
                             ? strtoupper((string) $slot->label)
                             : $slotEntries->map(fn ($entry) => $entry->subjectName())->filter()->unique()->implode(' / '),
                         'teacher' => $slotEntries->map(fn ($entry) => $entry->teacher?->printedName())->filter()->unique()->implode(' / '),
+                        'room' => $slotEntries->map(fn ($entry) => $entry->room?->label())->filter()->unique()->implode(' / '),
                     ];
                 })->filter()->values();
 
@@ -163,6 +165,23 @@ class ReportService
 
         $week = $this->weeklyTable($section, $entries);
 
+        // The screen has no merged cells: a class (or break) shows in each row it covers.
+        $last = [];
+        foreach ($week['rows'] as &$row) {
+            foreach ([1, 2, 3, 4, 5] as $day) {
+                if (in_array($day, $row['covered'], true)) {
+                    [$cell, $break] = $last[$day] ?? [null, null];
+                    $row['cells'][$day] = $cell;
+                    if ($break !== null) {
+                        $row['breaks'][$day] = $break;
+                    }
+                } elseif (in_array($day, $row['days'], true)) {
+                    $last[$day] = [$row['cells'][$day], $row['breaks'][$day] ?? null];
+                }
+            }
+        }
+        unset($row);
+
         foreach ($week['rows'] as &$row) {
             foreach ($row['cells'] as $day => $cell) {
                 if ($cell !== null) {
@@ -193,86 +212,132 @@ class ReportService
             }
         }
 
-        $slots = $patterns
-            ->flatMap(fn (DayPattern $pattern) => $pattern->timeSlots)
-            ->unique(fn ($slot) => "{$slot->start_time}|{$slot->end_time}")
-            ->sortBy(['start_time', 'end_time'])
-            ->values();
+        // What each day holds: its classes (at their own times), its BREAKs, and its free class hours
+        // (a free one overlapping another class hour is another section's time, so it is left out).
+        $items = [];
+        foreach ([1, 2, 3, 4, 5] as $day) {
+            $items[$day] = [];
+            $pattern = $patternOf[$day] ?? null;
+            if (! $pattern) {
+                continue;
+            }
+            $dayEntries = $entries->where('day_of_week', $day);
+            foreach ($pattern->timeSlots as $slot) {
+                $owned = $dayEntries->contains(fn (ScheduleEntry $entry) => $this->ownerOf($pattern->timeSlots, $entry)?->id === $slot->id);
+                if ($slot->is_break) {
+                    $items[$day][] = ['start' => $slot->start_time, 'end' => $slot->end_time, 'break' => mb_strtoupper((string) $slot->label), 'async' => false];
+                } elseif (! $owned && ! $this->isShadowed($pattern->timeSlots, $slot)) {
+                    $items[$day][] = ['start' => $slot->start_time, 'end' => $slot->end_time, 'async' => (bool) $slot->is_async];
+                }
+            }
+            foreach ($dayEntries as $entry) {
+                $items[$day][] = [
+                    'start' => $entry->start_time,
+                    'end' => $entry->end_time,
+                    'async' => (bool) ($entry->is_async ?? $this->ownerOf($pattern->timeSlots, $entry)?->is_async),
+                    'cell' => [
+                        'subject' => $entry->subjectName(),
+                        'teacher' => $entry->teacher?->printedName(),
+                        'room' => $entry->is_async ? null : $entry->room?->label(),
+                    ],
+                ];
+            }
+        }
 
+        // One row between each two times where something starts or ends (Dec 2, 2026): 6:00 – 8:00 and a
+        // 7:00 – 8:00 class make the rows 6:00 – 7:00 and 7:00 – 8:00, and the 6:00 – 8:00 class spans both.
+        // Each bell schedule is cut by its own days' times only, so a different Friday keeps its own rows.
+        $covering = fn (int $day, string $from, string $to) => collect($items[$day] ?? [])->first(fn ($item) => $item['start'] <= $from && $item['end'] >= $to);
+        $intervals = [];
+        foreach ($patterns as $pattern) {
+            $times = collect($pattern->day_numbers)->flatMap(fn ($day) => $items[$day] ?? [])
+                ->flatMap(fn ($item) => [$item['start'], $item['end']])->unique()->sort()->values();
+            for ($index = 0; $index < $times->count() - 1; $index++) {
+                [$from, $to] = [$times[$index], $times[$index + 1]];
+                $days = array_values(array_filter($pattern->day_numbers, fn ($day) => $covering($day, $from, $to) !== null));
+                if ($days !== []) {
+                    $key = "{$from}|{$to}";
+                    $intervals[$key] = [$from, $to, array_values(array_unique([...($intervals[$key][2] ?? []), ...$days]))];
+                }
+            }
+        }
+        $intervals = collect($intervals)->sortBy(fn ($interval) => $interval[0].'|'.$interval[1])->values()->all();
+
+        $rows = [];
+        $open = [];
         $wasAsync = false;
-        $rows = $slots->map(function ($slot) use ($patternOf, $entries, &$wasAsync) {
+        foreach ($intervals as $index => [$from, $to, $days]) {
+            sort($days);
             $cells = [];
             $breaks = [];
-            $days = [];
+            $covered = [];
+            $started = [];
             $isAsync = false;
-            $standsAlone = false;
-
             foreach ([1, 2, 3, 4, 5] as $day) {
-                $daySlot = ($patternOf[$day] ?? null)?->timeSlots
-                    ->first(fn ($other) => $other->start_time === $slot->start_time && $other->end_time === $slot->end_time);
+                $cells[$day] = null;
+                // A class or break started above still runs here: its cell spans down.
+                if (isset($open[$day]) && $from < $open[$day]['end']) {
+                    $covered[] = $day;
+                    $rows[$open[$day]['row']]['spans'][$day]++;
+                    $isAsync = $isAsync || $open[$day]['async'];
 
-                if ($daySlot) {
-                    $days[] = $day;
-                    $standsAlone = $standsAlone || ! $this->isShadowed($patternOf[$day]->timeSlots, $daySlot);
+                    continue;
                 }
-
-                if ($daySlot?->is_break) {
-                    $breaks[$day] = mb_strtoupper((string) $daySlot->label);
+                unset($open[$day]);
+                $item = in_array($day, $days, true) ? $covering($day, $from, $to) : null;
+                if ($item === null) {
+                    continue;
                 }
-
-                if ($daySlot?->is_async) {
-                    $isAsync = true;
+                $isAsync = $isAsync || $item['async'];
+                $open[$day] = ['end' => $item['end'], 'row' => $index, 'async' => $item['async']];
+                $started[] = $day;
+                if (isset($item['break'])) {
+                    $breaks[$day] = $item['break'];
+                } else {
+                    $cells[$day] = $item['cell'] ?? null;
                 }
-
-                // The class of this day's own class hour (class hours of a session may overlap).
-                $entry = $daySlot ? $entries->first(fn (ScheduleEntry $item) => $item->day_of_week === $day
-                    && $this->ownerOf($patternOf[$day]->timeSlots, $item)?->id === $daySlot->id) : null;
-
-                $cells[$day] = $entry ? [
-                    'subject' => $entry->subjectName(),
-                    'teacher' => $entry->teacher?->printedName(),
-                    'room' => $entry->is_async ? 'Asynchronous' : $entry->room?->label(),
-                ] : null;
             }
 
             // The asynchronous session starts here: a banner row above it, as on the school's form.
             $startsAsync = $isAsync && ! $wasAsync;
             $wasAsync = $isAsync;
 
-            return [
-                'stands_alone' => $standsAlone,
+            $rows[] = [
                 'is_async' => $isAsync,
                 'async_banner' => $startsAsync,
-                'start_time' => $slot->start_time,
-                'end_time' => $slot->end_time,
-                'time' => $this->printedTime($slot->start_time).' - '.$this->printedTime($slot->end_time),
-                'minutes' => ScheduleFormat::minutesBetween($slot->start_time, $slot->end_time),
+                'start_time' => $from,
+                'end_time' => $to,
+                'time' => $this->printedTime($from).' - '.$this->printedTime($to),
+                'minutes' => ScheduleFormat::minutesBetween($from, $to),
                 'days' => $days,
                 'cells' => $cells,
                 'breaks' => $breaks,
-                // The same break on all five days prints as one wide row.
-                'wide_break' => count($breaks) === 5 && count(array_unique($breaks)) === 1 ? reset($breaks) : null,
+                // How many rows each day's class or break takes, and the days a class above still covers.
+                'spans' => array_fill_keys($started, 1),
+                'covered' => $covered,
+                'wide_break' => null,
             ];
-        })
-            // A free class hour prints, unless it overlaps another one of its bell schedule (another section's time).
-            ->filter(fn ($row) => $row['stands_alone'] || $row['breaks'] !== [] || array_filter($row['cells']) !== [])
-            ->map(fn ($row) => \Illuminate\Support\Arr::except($row, 'stands_alone'))
-            ->values()->all();
+        }
 
+        // The same break on all five days, one row tall, prints as one wide row.
+        foreach ($rows as &$row) {
+            if (count($row['breaks']) === 5 && count(array_unique($row['breaks'])) === 1 && array_sum(array_intersect_key($row['spans'], $row['breaks'])) === 5) {
+                $row['wide_break'] = reset($row['breaks']);
+            }
+        }
+        unset($row);
+
+        // Each day's minutes of classes (breaks not counted), as "450 minutes / 7.5 hours" on the form.
         $totals = [];
         foreach ([1, 2, 3, 4, 5] as $day) {
-            $classMinutes = $entries
+            $totals[$day] = $entries
                 ->where('day_of_week', $day)
                 ->sum(fn (ScheduleEntry $entry) => ScheduleFormat::minutesBetween($entry->start_time, $entry->end_time));
-
-            $breakMinutes = $classMinutes > 0 && isset($patternOf[$day])
-                ? $patternOf[$day]->timeSlots
-                    ->where('is_break', true)
-                    ->sum(fn ($slot) => ScheduleFormat::minutesBetween($slot->start_time, $slot->end_time))
-                : 0;
-
-            $totals[$day] = $classMinutes + $breakMinutes;
         }
+        $minutesText = fn (int $minutes) => $minutes > 0 ? "{$minutes} minutes / ".ScheduleFormat::hoursText($minutes) : '–';
+        $blockMinutes = collect($rows)->filter(fn ($row) => $row['breaks'] === [])->sum('minutes');
+        $faceToFace = $entries->where('is_async', false);
+        $async = $entries->where('is_async', true);
 
         return [
             'days' => array_map(fn (int $day) => ['day' => $day, 'name' => ScheduleFormat::dayName($day)], [1, 2, 3, 4, 5]),
@@ -281,7 +346,13 @@ class ReportService
                 ->values()
                 ->all(),
             'rows' => $rows,
-            'totals' => array_map(fn (int $minutes) => $minutes > 0 ? ScheduleFormat::duration($minutes) : '–', $totals),
+            'totals' => array_map($minutesText, $totals),
+            // The NO. OF MINUTES column added up (classes only), and the face-to-face and asynchronous hours.
+            'block_total' => $minutesText((int) $blockMinutes),
+            'sessions' => [
+                'face_to_face' => $faceToFace->isEmpty() ? null : ScheduleFormat::time($faceToFace->min('start_time')).' - '.ScheduleFormat::time($faceToFace->max('end_time')),
+                'async' => $async->isEmpty() ? null : $this->printedTime($async->min('start_time')).' - '.$this->printedTime($async->max('end_time')),
+            ],
         ];
     }
 

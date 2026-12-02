@@ -90,7 +90,7 @@ it('needs the end time after the start time', function () {
 
     $this->postJson($this->url, ['days' => [1], 'start_time' => '09:00', 'end_time' => '08:00'])
         ->assertUnprocessable()
-        ->assertJsonValidationErrors(['end_time' => 'The end time must be after the start time.']);
+        ->assertJsonValidationErrors(['end_time' => 'The end time (8:00 AM) must be after the start time (9:00 AM).']);
     $this->postJson($this->url, ['days' => [1], 'start_time' => '09:00', 'end_time' => '09:00'])
         ->assertUnprocessable()
         ->assertJsonValidationErrors('end_time');

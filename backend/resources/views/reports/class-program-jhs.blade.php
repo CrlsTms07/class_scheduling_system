@@ -47,9 +47,7 @@
                     <th class="col-mins">No. of Mins.</th>
                     <th>{{ mb_strtoupper(str_replace('–', '-', $block['name'])) }}</th>
                 @endforeach
-                @unless ($isPublic)
-                    <th class="col-teacher">TEACHER</th>
-                @endunless
+                <th class="col-teacher">TEACHER</th>
             </tr>
         </thead>
         <tbody>
@@ -66,12 +64,10 @@
                         @else
                             <td>{{ $row['time'] }}</td>
                             <td>{{ $row['minutes'] }}</td>
-                            <td>{{ $row['subject'] }}</td>
+                            <td>{{ $row['subject'] }}@if ($isPublic && $row['room'] !== '')<br>{{ $row['room'] }}@endif</td>
                         @endif
                     @endforeach
-                    @unless ($isPublic)
-                        <td class="{{ $isBreakRow($index) ? 'break' : '' }}">{{ $teacherOf($index) }}</td>
-                    @endunless
+                    <td class="{{ $isBreakRow($index) ? 'break' : '' }}">{{ $teacherOf($index) }}</td>
                 </tr>
             @endfor
         </tbody>
@@ -86,18 +82,20 @@
         <tr>
             <td class="label" width="16%">Total minutes per day</td>
             <td class="value" width="30%">{{ $minutes->implode(' / ') }} mins.</td>
-            <td class="patterns" rowspan="2">
+            <td class="patterns">
                 @foreach ($blocks as $block)
-                    <div>{{ $block['name'] }}@if ($block['has_homeroom']) – Inclusive of HGP @endif</div>
-                @endforeach
-                @foreach ($notes as $note)
-                    <div class="note">{{ $note }}</div>
+                    <div class="pattern-line">{{ $block['name'] }}@if ($block['has_homeroom']) – Inclusive of HGP @endif</div>
                 @endforeach
             </td>
         </tr>
         <tr>
             <td class="label">Total hours per day</td>
             <td class="value">{{ $hours }}</td>
+            <td>
+                @foreach ($notes as $note)
+                    <div class="note">{{ $note }}</div>
+                @endforeach
+            </td>
         </tr>
     </table>
 
