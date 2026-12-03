@@ -75,6 +75,8 @@ function entryStatuses(Section $section): array
 describe('submitting', function () {
     beforeEach(function () {
         $this->actingAs($this->glc);
+        // About submitting only: a priority subject left off has its own test (Dec 4, 2026).
+        DB::table('subjects')->update(['is_priority' => false]);
     });
 
     it('moves draft entries to pending when no flag is left', function () {

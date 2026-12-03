@@ -182,18 +182,16 @@ describe('assigning', function () {
             ->and(DB::table('audit_logs')->where('table_name', 'section_subjects')->where('action', 'create')->exists())->toBeTrue();
     });
 
-    it('counts an advisory as 1 load, so an adviser is full one subject sooner (Nov 22, 2026)', function () {
+    it('counts classes only: an advisory does not use up a load (Dec 3, 2026)', function () {
         loadingRow($this, $this->otherSectionId);
         DB::table('teachers')->where('id', $this->anaId)->update(['max_subjects' => 2]);
         DB::table('sections')->where('id', $this->otherSectionId)->update(['adviser_id' => $this->anaId]);
 
-        $this->putJson("{$this->url}/{$this->mathId}", ['teacher_id' => $this->anaId])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['teacher_id' => 'already has 2 loads this term (1 subject and the advisory of']);
+        $this->putJson("{$this->url}/{$this->mathId}", ['teacher_id' => $this->anaId])->assertOk();
 
         $termId = DB::table('section_subjects')->value('term_id');
         $load = DB::table('teacher_load')->where('teacher_id', $this->anaId)->where('term_id', $termId)->first();
-        expect((int) $load->subject_count)->toBe(1)
+        expect((int) $load->subject_count)->toBe(2)
             ->and((int) $load->adviser_credit)->toBe(1)
             ->and((int) $load->loads)->toBe(2)
             ->and($load->is_overloaded)->toBeFalse();
@@ -210,13 +208,13 @@ describe('assigning', function () {
         expect(DB::table('audit_logs')->count())->toBe(0);
     });
 
-    it('refuses a teacher with a full load (5 subjects a term)', function () {
+    it('refuses a teacher with a full load (5 classes a term)', function () {
         loadingRow($this, $this->otherSectionId);
         DB::table('teachers')->where('id', $this->anaId)->update(['max_subjects' => 1]);
 
         $this->putJson("{$this->url}/{$this->mathId}", ['teacher_id' => $this->anaId])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['teacher_id' => 'Full load: Ana Reyes already has 1 load this term (1 subject)']);
+            ->assertJsonValidationErrors(['teacher_id' => 'Full load: Ana Reyes already has 1 class this term, the most a teacher can carry (1).']);
 
         DB::table('teachers')->where('id', $this->anaId)->update(['max_subjects' => 5]);
         $this->putJson("{$this->url}/{$this->mathId}", ['teacher_id' => $this->anaId])
@@ -375,7 +373,7 @@ describe('quick-add', function () {
     it('refuses someone already on the list', function () {
         $this->postJson('/api/teachers/quick-add', ['first_name' => 'ana', 'last_name' => 'reyes'])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['first_name' => 'already in the list']);
+            ->assertJsonValidationErrors(['first_name' => 'is already on the Teachers list']);
     });
 
     it('needs both names, and stays away from people who only teach', function () {

@@ -32,6 +32,21 @@ return [
     // 2026): 40 in Junior High, 60 in Senior High. Going over is a red flag.
     'homeroom_minutes' => ['JHS' => 40, 'SHS' => 60],
 
+    // Asynchronous hours by grade (Dec 3, 2026): Grade 12's asynchronous session is in the morning, from
+    // 6:00 AM up to 12:00 noon, never past noon. A grade not listed follows its session's hours.
+    'async_hours' => [12 => ['from' => '06:00', 'to' => '12:00']],
+
+    // The earliest start of HGP by grade (Dec 4, 2026): Grade 12's HGP is never in the morning.
+    'homeroom_from' => [12 => '12:00'],
+
+    // Senior High strands (Dec 3, 2026): from S.Y. 2027-2028 on there are 2 tracks and no strands, so the
+    // Strand box is only asked for school years starting in this year or before. Old records keep theirs.
+    'strands_until' => 2026,
+
+    // Sections in one classroom (Dec 3, 2026): at most 2, one per session in Junior High (AM and PM) and
+    // one per grade in Senior High (Grade 11 and Grade 12, whose advisers are the room's two in-charge).
+    'room_sections' => 2,
+
     // The session of each Junior High grade (team decision, Nov 30, 2026): Grades 7 and 9 in the
     // morning, Grades 8 and 10 in the afternoon. Senior High grades choose theirs.
     'grade_sessions' => [7 => 'AM', 8 => 'PM', 9 => 'AM', 10 => 'PM'],

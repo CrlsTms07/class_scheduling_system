@@ -34,13 +34,10 @@ class QuickAddTeacherRequest extends FormRequest
                 return;
             }
 
-            $exists = DB::table('teachers')
-                ->whereRaw('LOWER(first_name) = LOWER(?)', [trim($this->input('first_name'))])
-                ->whereRaw('LOWER(last_name) = LOWER(?)', [trim($this->input('last_name'))])
-                ->exists();
-
-            if ($exists) {
-                $validator->errors()->add('first_name', 'This person is already in the list.');
+            // The same check as the Teachers page (Dec 3, 2026): "J. Baculod" is Jeiel Baculod already listed.
+            $repeat = \App\Models\Teacher::likelySame($this->input('first_name'), null, $this->input('last_name'));
+            if ($repeat) {
+                $validator->errors()->add('first_name', "{$repeat->printedName()} is already on the Teachers list. Choose that name in the list instead.");
             }
         }];
     }

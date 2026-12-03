@@ -23,8 +23,13 @@ class SaveRoomRequest extends FormRequest
             'room_name' => ['nullable', 'string', 'max:80'],
             // The teacher or staff who looks after the room, as written on the school's room list.
             'in_charge' => ['nullable', 'string', 'max:100'],
+            // Chosen from the teachers (Dec 3, 2026); empty means the advisers of the room's sections.
+            'in_charge_id' => ['nullable', 'integer', 'exists:teachers,id'],
+            'in_charge_2_id' => ['nullable', 'integer', 'exists:teachers,id', 'different:in_charge_id'],
             'capacity' => ['nullable', 'integer', 'between:0,500'],
             'is_active' => ['required', 'boolean'],
+            // A laboratory or special room, used by sections for some classes (Dec 4, 2026).
+            'is_lab' => ['sometimes', 'boolean'],
         ];
     }
 

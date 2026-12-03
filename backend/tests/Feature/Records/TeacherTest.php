@@ -326,6 +326,24 @@ it('refuses a teacher who is already on the list, but saves the same teacher aga
     $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => ' ana ', 'last_name' => 'REYES']))
         ->assertUnprocessable()
         ->assertJsonValidationErrors(['last_name' => 'already on the Teachers list']);
-    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Ana', 'middle_name' => 'Santos', 'last_name' => 'Reyes']))->assertCreated();
     $this->putJson("/api/terms/{$this->termId}/teachers/{$this->teacherId}", teacherBody(['first_name' => 'Ana', 'last_name' => 'Reyes']))->assertOk();
+});
+
+it('refuses the same whole name written with an initial, and allows a shared first or last name (Dec 3, 2026)', function () {
+    DB::table('teachers')->insert(['first_name' => 'J.', 'last_name' => 'Baculod']);
+
+    // The same person: an initial for the first name, or a middle name only one of them has.
+    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Jeiel', 'last_name' => 'Baculod']))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['last_name' => 'already on the Teachers list as J. Baculod']);
+    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Ana', 'middle_name' => 'Santos', 'last_name' => 'Reyes']))->assertUnprocessable();
+    $this->postJson('/api/teachers/quick-add', ['first_name' => 'Jeiel', 'last_name' => 'baculod'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['first_name' => 'J. Baculod is already on the Teachers list']);
+
+    // Other people: the same last name or the same first name only, or another middle name.
+    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Marco', 'last_name' => 'Baculod']))->assertCreated();
+    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Ana', 'last_name' => 'Cruz']))->assertCreated();
+    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Ben', 'middle_name' => 'Diaz', 'last_name' => 'Lopez']))->assertCreated();
+    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Ben', 'middle_name' => 'Santos', 'last_name' => 'Lopez']))->assertCreated();
 });

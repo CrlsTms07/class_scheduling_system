@@ -39,7 +39,7 @@ beforeEach(function () {
     $adviser = DB::table('teachers')->insertGetId(['first_name' => 'Ada', 'last_name' => 'Adviser']);
     $this->section = Section::create(['school_year_id' => $this->yearId, 'grade_level_id' => $this->grade11, 'track_id' => $this->academic, 'name' => 'HGP 11-A', 'adviser_id' => $adviser]);
     $teacher = DB::table('teachers')->insertGetId(['first_name' => 'Juan', 'last_name' => 'Reyes']);
-    $math = DB::table('subjects')->insertGetId(['school_year_id' => $this->yearId, 'level' => 'SHS', 'name' => 'General Mathematics HGP']);
+    $math = DB::table('subjects')->insertGetId(['school_year_id' => $this->yearId, 'level' => 'SHS', 'name' => 'General Mathematics 11']);
     $this->math = SectionSubject::create(['term_id' => $this->term->id, 'section_id' => $this->section->id, 'subject_id' => $math, 'teacher_id' => $teacher]);
     $this->room = DB::table('rooms')->value('id');
 });
@@ -111,5 +111,56 @@ describe('an asynchronous class time typed in step 2 (Dec 2, 2026)', function ()
         expect($slots['1'])->toBe($this->async);
 
         $this->postJson($url, ['days' => [1], 'start_time' => '13:20', 'end_time' => '14:50'])->assertUnprocessable();
+    });
+});
+
+describe('Senior High HGP once a week, 60 minutes (Dec 3, 2026)', function () {
+    beforeEach(function () {
+        $hgp = DB::table('subjects')->where('school_year_id', $this->yearId)->whereRaw("name ~* 'home\s*room'")->value('id');
+        $teacher = DB::table('teachers')->insertGetId(['first_name' => 'Hope', 'last_name' => 'Guidance']);
+        $this->hgp = SectionSubject::create(['term_id' => $this->term->id, 'section_id' => $this->section->id, 'subject_id' => $hgp, 'teacher_id' => $teacher]);
+        $this->hour = DB::table('time_slots')->insertGetId(['day_pattern_id' => $this->pattern, 'period_no' => 4, 'start_time' => '07:00', 'end_time' => '08:00']);
+        $this->short = DB::table('time_slots')->insertGetId(['day_pattern_id' => $this->pattern, 'period_no' => 5, 'start_time' => '11:00', 'end_time' => '11:40']);
+    });
+
+    $place = fn (object $test, int $slot, array $days) => $test->putJson("/api/terms/{$test->term->id}/sections/{$test->section->id}/slots/{$slot}", [
+        'section_subject_id' => $test->hgp->id, 'room_id' => $test->room, 'days' => $days,
+    ]);
+
+    it('takes one day only, on any day and time', function () use ($place) {
+        $place($this, $this->hour, [1, 3])->assertUnprocessable()->assertJsonValidationErrors(['days' => 'once a week: choose one day only']);
+        $place($this, $this->hour, [3])->assertOk();
+    });
+
+    it('refuses a second HGP, saying where the first one is', function () use ($place) {
+        $place($this, $this->hour, [3])->assertOk();
+        $place($this, $this->hour, [5])->assertUnprocessable()->assertJsonValidationErrors(['days' => 'already has HGP on Wednesday, 7:00 AM – 8:00 AM']);
+        // Placing it again at the same day and time replaces it.
+        $place($this, $this->hour, [3])->assertOk();
+    });
+
+    it('keeps Grade 12 HGP out of the morning, and lets Grade 11 have it then (Dec 4, 2026)', function () use ($place) {
+        $place($this, $this->hour, [3])->assertOk();
+        DB::table('schedule_entries')->delete();
+        $this->section->update(['grade_level_id' => DB::table('grade_levels')->where('grade', 12)->value('id')]);
+        $this->master->gradeLevels()->syncWithoutDetaching([$this->section->grade_level_id]);
+        $place($this, $this->hour, [3])->assertUnprocessable()->assertJsonValidationErrors(['days' => 'Grade 12 HGP is not in the morning']);
+    });
+
+    it('takes exactly 60 minutes', function () use ($place) {
+        $place($this, $this->short, [2])->assertUnprocessable()->assertJsonValidationErrors(['days' => 'exactly 60 minutes']);
+    });
+});
+
+describe('Grade 12 asynchronous session in the morning (Dec 3, 2026)', function () {
+    it('takes 6:00 AM to 12:00 noon, never past noon, even for a PM section', function () {
+        $grade12 = DB::table('grade_levels')->where('grade', 12)->value('id');
+        $this->master->gradeLevels()->sync([$this->grade11, $grade12]);
+        $section = Section::create(['school_year_id' => $this->yearId, 'grade_level_id' => $grade12, 'name' => 'Async 12-A', 'shift' => 'PM']);
+        $url = "/api/terms/{$this->term->id}/sections/{$section->id}/periods";
+
+        $this->postJson($url, ['days' => [2], 'start_time' => '10:30', 'end_time' => '12:30', 'is_async' => true])
+            ->assertUnprocessable()->assertJsonValidationErrors(['end_time' => "Grade 12's asynchronous session is in the morning"]);
+        $this->postJson($url, ['days' => [2], 'start_time' => '07:00', 'end_time' => '08:30', 'is_async' => true])->assertOk();
     });
 });

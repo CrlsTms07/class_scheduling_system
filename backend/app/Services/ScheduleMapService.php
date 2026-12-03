@@ -69,8 +69,9 @@ class ScheduleMapService
                         'id' => $room->id,
                         'room_number' => $room->room_number,
                         'room_name' => $room->room_name,
-                        'in_charge' => $room->in_charge,
+                        'in_charge' => $room->inChargeNames(),
                         'is_active' => $room->is_active,
+                        'is_lab' => (bool) $room->is_lab,
                         'sections' => $sections
                             ->filter(fn (Section $section) => in_array($room->id, $roomsOf($section)))
                             ->map($summary)
@@ -137,7 +138,7 @@ class ScheduleMapService
                 'id' => $room->id,
                 'label' => $room->label(),
                 'room_name' => $room->room_name,
-                'in_charge' => $room->in_charge,
+                'in_charge' => $room->inChargeNames(),
                 'capacity' => $room->capacity,
                 'building' => $room->building->name,
             ],

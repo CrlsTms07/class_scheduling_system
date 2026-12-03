@@ -191,14 +191,13 @@ class TeacherLoadingService
     private function teacherChoice(Teacher $teacher, $loads, $departmentNames, array $advisories): array
     {
         $subjects = (int) ($loads[$teacher->id] ?? 0);
-        $credit = isset($advisories[$teacher->id]) ? 1 : 0;
 
         return [
             'id' => $teacher->id,
             'name' => $teacher->printedName(),
             'shift' => $teacher->shift,
-            // Loads: subjects plus 1 for an advisory (team decision, Nov 22, 2026).
-            'assigned' => $subjects + $credit,
+            // Loads are classes (team decision, Dec 3, 2026): the advisory is shown but does not count.
+            'assigned' => $subjects,
             'subjects' => $subjects,
             'advises' => $advisories[$teacher->id] ?? null,
             'limit' => $teacher->max_subjects,
@@ -421,8 +420,8 @@ class TeacherLoadingService
     }
 
     /**
-     * A teacher carries at most max_subjects (5) loads a term, an advisory counting as 1: the next
-     * subject is refused with "Full load" (beneficiary review, Nov 21, 2026; adviser credit Nov 22).
+     * A teacher carries at most max_subjects (5) classes a term: the next one is refused with "Full load"
+     * (beneficiary review, Nov 21, 2026). An advisory does not count (Dec 3, 2026).
      */
     private function stopIfFullLoad(SchoolTerm $term, int $teacherId): void
     {
@@ -431,16 +430,11 @@ class TeacherLoadingService
             return;
         }
 
-        $subjects = $this->loadsIn($term)[$teacherId] ?? 0;
-        $advises = $this->advisoriesIn($term)[$teacherId] ?? null;
-        $loads = $subjects + ($advises ? 1 : 0);
+        $loads = $this->loadsIn($term)[$teacherId] ?? 0;
 
         if ($loads >= $teacher->max_subjects) {
-            $what = $advises
-                ? "{$subjects} ".($subjects === 1 ? 'subject' : 'subjects')." and the advisory of {$advises} (1 load)"
-                : "{$subjects} ".($subjects === 1 ? 'subject' : 'subjects');
             throw ValidationException::withMessages([
-                'teacher_id' => "Full load: {$teacher->printedName()} already has {$loads} ".($loads === 1 ? 'load' : 'loads')." this term ({$what}), the most a teacher can carry. Choose another teacher.",
+                'teacher_id' => "Full load: {$teacher->printedName()} already has {$loads} ".($loads === 1 ? 'class' : 'classes')." this term, the most a teacher can carry ({$teacher->max_subjects}). Choose another teacher.",
             ]);
         }
     }

@@ -42,6 +42,31 @@ class PlotterController extends Controller
         )]);
     }
 
+    /**
+     * The clashes of a time with other sections, said while Add Schedule is filled in (Dec 4, 2026): the
+     * same teacher or the same room at an overlapping time on a chosen day. Nothing is saved.
+     */
+    public function checkTime(FreePeriodsRequest $request, SchoolTerm $term, Section $section, ConflictService $conflicts): JsonResponse
+    {
+        $this->ensureSameSchoolYear($term, $section);
+        $data = $request->validate([
+            'days' => ['required', 'array', 'min:1'],
+            'days.*' => ['integer', 'between:1,5'],
+            'start_time' => ['required', 'date_format:H:i'],
+            'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
+        ]);
+
+        return response()->json(['data' => $conflicts->findConflicts(
+            $term->id,
+            $section,
+            $request->filled('teacher_id') ? $request->integer('teacher_id') : null,
+            $request->filled('room_id') ? $request->integer('room_id') : null,
+            array_map('intval', $data['days']),
+            $data['start_time'],
+            $data['end_time'],
+        )]);
+    }
+
     public function assign(AssignSlotRequest $request, SchoolTerm $term, Section $section, TimeSlot $timeSlot, ScheduleService $schedule, PlotterService $plotter): JsonResponse
     {
         $this->ensureSameSchoolYear($term, $section);

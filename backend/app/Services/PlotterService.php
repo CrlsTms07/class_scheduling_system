@@ -61,9 +61,11 @@ class PlotterService
                 ->forLevel($section->gradeLevel->level)
                 ->orderBy('room_number')
                 ->get()
-                ->map(fn (Room $room) => ['id' => $room->id, 'label' => $room->label()])
+                ->map(fn (Room $room) => ['id' => $room->id, 'label' => $room->label(), 'room_name' => $room->room_name, 'is_lab' => (bool) $room->is_lab])
                 ->values(),
             'flags' => $this->flags->forSection($section, $termId),
+            // The hours of each session at this level, so the form checks a teacher's session as it is filled in.
+            'shift_windows' => collect(['AM', 'PM', 'PART_TIME', 'WHOLE_DAY'])->mapWithKeys(fn ($shift) => [$shift => \App\Support\ShiftHours::window($section->gradeLevel->level, $shift)])->filter()->all(),
             'activities' => Activity::where('school_year_id', $section->school_year_id)
                 ->forLevel($section->gradeLevel->level)
                 ->orderBy('name')

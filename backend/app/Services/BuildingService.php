@@ -31,9 +31,12 @@ class BuildingService
                     'id' => $room->id,
                     'room_number' => $room->room_number,
                     'room_name' => $room->room_name,
-                    'in_charge' => $room->in_charge,
+                    'in_charge' => $room->inChargeNames(),
+                    'in_charge_id' => $room->in_charge_id,
+                    'in_charge_2_id' => $room->in_charge_2_id,
                     'capacity' => $room->capacity,
                     'is_active' => $room->is_active,
+                    'is_lab' => (bool) $room->is_lab,
                     'cannot_delete_reason' => $this->whyRoomCannotBeDeleted($room),
                 ])->values(),
             ])

@@ -32,13 +32,14 @@ class SaveSubjectRequest extends FormRequest
     public function rules(): array
     {
         return [
-            // Not typed any more: the grade comes from the section in Teacher Loading (Nov 21, 2026).
-            'grade_level_id' => ['nullable', 'integer', 'exists:grade_levels,id'],
+            // Every subject is for one grade level again (Dec 3, 2026): Grade 11 or 12, 7 to 10.
+            'grade_level_id' => ['required', 'integer', 'exists:grade_levels,id'],
             // Junior High or Senior High (Nov 21, 2026): a Chairperson or Master Teacher's own, the Admin's choice.
             'level' => ['required', Rule::in(['JHS', 'SHS'])],
             'track_id' => ['nullable', 'integer', 'exists:tracks,id'],
             'term_no' => ['nullable', 'integer', 'min:1'],
-            'code' => ['required', 'string', 'max:20'],
+            // A description, not a code (Dec 3, 2026): like "Core 11" or "Effective Communication 11".
+            'code' => ['nullable', 'string', 'max:100'],
             'name' => ['required', 'string', 'max:100'],
             'subject_type' => ['required', Rule::in(['core', 'elective', 'other'])],
             // Face to face, asynchronous or both (Nov 30, 2026).
@@ -55,8 +56,7 @@ class SaveSubjectRequest extends FormRequest
      */
     public function messages(): array
     {
-        // Every subject has a code (Nov 25, 2026), like MATH7 or GEN-MATH.
-        return ['code.required' => 'Type the code of this subject, like MATH7 or GEN-MATH.'];
+        return ['grade_level_id.required' => 'Choose the grade level of this subject, like Grade 11.'];
     }
 
     public function after(): array
@@ -129,6 +129,13 @@ class SaveSubjectRequest extends FormRequest
      */
     protected function prepareForValidation(): void
     {
+        // The department follows the grade level.
+        $grade = $this->filled('grade_level_id') ? GradeLevel::find($this->input('grade_level_id')) : null;
+        if ($grade) {
+            $this->merge(['level' => $grade->level]);
+
+            return;
+        }
         $own = $this->user()->departmentsInScope();
         if ($own !== null && count($own) === 1) {
             $this->merge(['level' => $own[0]]);
@@ -143,17 +150,18 @@ class SaveSubjectRequest extends FormRequest
             return;
         }
 
+        // Entered once per grade level of the school year, whatever its track or term (Dec 3, 2026); an
+        // older subject with no grade yet counts for every grade of its department.
         $taken = Subject::where('school_year_id', $this->year()->id)
-            ->whereRaw('COALESCE(grade_level_id, 0) = ?', [(int) $this->input('grade_level_id')])
+            ->where(fn ($query) => $query->where('grade_level_id', $this->input('grade_level_id'))->orWhereNull('grade_level_id'))
             ->where(fn ($query) => $query->where('level', $this->input('level'))->orWhereNull('level'))
-            ->whereRaw('COALESCE(track_id, 0) = ?', [(int) $this->input('track_id')])
-            ->whereRaw('COALESCE(term_no, 0) = ?', [(int) $this->input('term_no')])
-            ->whereRaw('LOWER(name) = LOWER(?)', [trim($this->input('name'))])
+            ->whereRaw('LOWER(TRIM(name)) = LOWER(?)', [trim($this->input('name'))])
             ->when($this->route('subject'), fn ($query, $subject) => $query->whereKeyNot($subject->id))
             ->exists();
 
         if ($taken) {
-            $validator->errors()->add('name', 'This subject is already in the list for the same track and time of the year.');
+            $grade = GradeLevel::find($this->input('grade_level_id'))?->grade;
+            $validator->errors()->add('name', trim($this->input('name'))." is already a Grade {$grade} subject this school year.");
         }
     }
 }
