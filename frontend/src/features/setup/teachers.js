@@ -43,6 +43,23 @@ function levelBadges(teacher) {
   );
 }
 
+/**
+ * Two names that are likely the same teacher (Dec 3, 2026): the same last name and suffix, and first names
+ * that match or where one is only an initial ("J." and "Jeiel"); a middle name counts only when both have one.
+ * @param {Record<string, any>} a
+ * @param {Record<string, any>} b
+ */
+export function likelySameTeacher(a, b) {
+  const plain = (/** @type {unknown} */ name) => String(name ?? "").replaceAll(".", " ").trim().toLowerCase().replace(/\s+/g, " ");
+  const fits = (/** @type {string} */ x, /** @type {string} */ y) => {
+    if (!x || !y || x === y) return true;
+    const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+    return /^(\p{L}\s*)+$/u.test(short) && short.replaceAll(" ", "").length <= 2 && long[0] === short[0];
+  };
+  if (!plain(a.first_name) || !plain(b.first_name) || !plain(b.last_name)) return false;
+  return plain(a.last_name) === plain(b.last_name) && plain(a.suffix) === plain(b.suffix) && fits(plain(a.first_name), plain(b.first_name)) && fits(plain(a.middle_name), plain(b.middle_name));
+}
+
 /** @type {import("@/router.js").RenderPage} */
 export async function render(container, { query }) {
   const term = termState.term;
@@ -99,9 +116,11 @@ export async function render(container, { query }) {
     // The choices are loaded first, so a quick tap never opens an empty form.
     options = await getRecords("/personnel-options");
     const others = (await getRecords(`/terms/${term.id}/teachers`)).filter((/** @type {any} */ item) => item.id !== teacher?.id);
-    /** The same full name is the same teacher: said while typing (Dec 2, 2026). */
-    const key = (/** @type {Record<string, any>} */ item) => ["first_name", "middle_name", "last_name", "suffix"].map((name) => String(item[name] ?? "").trim().toLowerCase()).join("|");
-    const repeatCheck = (/** @type {string} */ _value, /** @type {Record<string, any>} */ values) => (values.first_name?.trim() && values.last_name?.trim() && others.some((/** @type {any} */ item) => key(item) === key(values)) ? "This teacher is already on the Teachers list." : null);
+    /** One record per teacher, said while typing (Dec 2-3, 2026): the same name, or one with an initial ("J. Baculod"), as the server checks. */
+    const repeatCheck = (/** @type {string} */ _value, /** @type {Record<string, any>} */ values) => {
+      const same = others.find((/** @type {any} */ item) => likelySameTeacher(item, values));
+      return same ? `This teacher is already on the Teachers list as ${same.printed_name}. Edit that record instead, or type the full first name if this is another person.` : null;
+    };
     deptChoice.level = teacher?.department_level ?? "";
     openFormDialog({
       title: teacher ? `Edit ${teacher.printed_name}` : "Add a teacher",
@@ -160,7 +179,7 @@ export async function render(container, { query }) {
           searchableSelect({ label: "Status", value: ui.status, options: [{ value: "", label: "Active and inactive" }, { value: "active", label: "Active" }, { value: "inactive", label: "Inactive" }], onChange: (value) => { ui.status = String(value); draw(); } }),
         ),
         teachers.length === 0
-          ? emptyState({ title: "No teachers yet", text: "Add the school's teachers. A teacher can also be added in step 3 of the Schedule Plotter by typing a new name.", action: h("button", { type: "button", class: "btn btn-primary", onclick: () => teacherForm() }, icon("plus"), "Add teacher") })
+          ? emptyState({ title: "No teachers yet", text: "Add the school's teachers. A teacher can also be added in step 2 of the Schedule Plotter (Add Schedule) by typing a new name.", action: h("button", { type: "button", class: "btn btn-primary", onclick: () => teacherForm() }, icon("plus"), "Add teacher") })
           : shown.length === 0
             ? noMatches({
                 noun: "teacher",
@@ -182,8 +201,8 @@ export async function render(container, { query }) {
                   { label: "Name", primary: true, cell: (/** @type {any} */ teacher) => h("div", { class: "space-y-1" }, h("a", { href: `/teachers/${teacher.id}`, class: "inline-flex min-h-11 items-center text-brand underline-offset-2 hover:underline" }, teacher.printed_name), levelBadges(teacher)) },
                   { label: "Department", cell: (/** @type {any} */ teacher) => teacher.department ?? h("span", { class: "badge bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100" }, "No department yet") },
                   { label: "Shift", cell: (/** @type {any} */ teacher) => SHIFTS[/** @type {keyof typeof SHIFTS} */ (teacher.shift)] },
-                  // The number of loads (Nov 29, 2026: Teacher Loading was removed): subjects plus an advisory.
-                  { label: "Loads", cell: (/** @type {any} */ teacher) => { const loads = teacher.loads ?? teacher.assigned; return h("span", { class: "block" }, h("span", { class: `block font-semibold ${loads > teacher.max_subjects ? "text-danger" : loads === teacher.max_subjects ? "text-warning" : ""}` }, `${loads} of ${teacher.max_subjects}`), h("span", { class: "block text-small text-muted-foreground" }, `${teacher.assigned} ${teacher.assigned === 1 ? "subject" : "subjects"}${teacher.advisory ? " + advisory" : ""}`)); } },
+                  // The loads of the term picked at the top: its classes (Dec 3, 2026); a new term starts at 0.
+                  { label: "Loads", cell: (/** @type {any} */ teacher) => { const loads = teacher.loads ?? teacher.assigned; return h("span", { class: "block" }, h("span", { class: `block font-semibold ${loads > teacher.max_subjects ? "text-danger" : loads === teacher.max_subjects ? "text-warning" : ""}` }, `${loads} of ${teacher.max_subjects}`), h("span", { class: "block text-small text-muted-foreground" }, loads > teacher.max_subjects ? `Overload: ${loads - teacher.max_subjects} over the limit` : `${loads === 1 ? "class" : "classes"} this ${termState.term?.school_year.term_label.toLowerCase() ?? "term"}${teacher.advisory ? " · adviser" : ""}`)); } },
                   { label: "Advisory", cell: (/** @type {any} */ teacher) => teacher.advisory ?? "–" },
                   { label: "Account", cell: (/** @type {any} */ teacher) => teacher.account_email ?? "None" },
                 ],

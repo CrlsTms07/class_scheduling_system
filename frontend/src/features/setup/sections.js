@@ -18,10 +18,14 @@ import { errorMessage } from "@/api/client.js";
 import { changeRecord, getRecords } from "@/api/records.js";
 import { watch } from "@/state/cache.js";
 import { termState } from "@/state/term.js";
+import { setupGate } from "@/components/setup-gate.js";
 
 const SHIFTS = SHIFT_LABELS;
 /** The session of each Junior High grade (Nov 30, 2026), the same as config('school.grade_sessions'). */
 const GRADE_SESSIONS = /** @type {Record<number, string>} */ ({ 7: "AM", 8: "PM", 9: "AM", 10: "PM" });
+
+/** The last school year (by its first year) with Senior High strands, as in config/school.php. */
+const STRANDS_UNTIL = 2026;
 
 /** @type {import("@/router.js").RenderPage} */
 export async function render(container, { query }) {
@@ -38,7 +42,9 @@ export async function render(container, { query }) {
   /** This year's sections, to say at once when a name is taken. */
   /** @type {any[]} */
   let knownSections = [];
+  const gate = await setupGate("sections");
   const sectionForm = async (/** @type {any} */ section = null) => {
+    if (!section && !gate.ready) return;
     // The choices are loaded first, so a quick tap never opens an empty form.
     options = await getRecords(`/school-years/${year.id}/section-options`);
     const teacherOptions = (/** @type {"adviser" | "co"} */ kind) => [
@@ -69,15 +75,17 @@ export async function render(container, { query }) {
           if (value && fixed && value !== fixed) return `Grade ${grade} sections are in the ${fixed} Session.`;
           return value === "PART_TIME" && levelOf(values.grade_level_id) === "JHS" ? "The Mid-Day Session is for Senior High only." : null;
         } },
-        ...(hasShs ? [{ name: "track_id", label: "Track", type: /** @type {const} */ ("select"), requiredWhen: isShs, help: hasJhs ? "Required for Senior High sections, like Academic or TechPro. Junior High sections have none." : "Like Academic or TechPro.", check: (/** @type {any} */ value, /** @type {any} */ values) => (value && levelOf(values.grade_level_id) === "JHS" ? "Only Senior High sections have a track. Choose No track." : null), value: section?.track_id ?? "", options: [...(hasJhs ? [{ value: "", label: "No track (Junior High)" }] : []), ...options.tracks.map((/** @type {any} */ track) => ({ value: track.id, label: track.name }))] }] : []),
-        ...(hasShs ? [{ name: "strand", label: "Strand", requiredWhen: isShs, value: section?.strand ?? "", help: hasJhs ? "Required for Senior High sections, like Arts, Social Science and Humanities. Printed after the track." : "Like Arts, Social Science and Humanities. Printed after the track.", check: (/** @type {any} */ value, /** @type {any} */ values) => (String(value ?? "").trim() && levelOf(values.grade_level_id) === "JHS" ? "Only Senior High sections have a strand. Leave it empty." : String(value ?? "").length > 120 ? "Use at most 120 characters." : null) }] : []),
+        // Junior High sections (Grades 7 to 10) have no track or strand (Dec 3, 2026): the boxes show for Senior High only.
+        ...(hasShs ? [{ name: "track_id", label: "Track", type: /** @type {const} */ ("select"), requiredWhen: isShs, shownWhen: isShs, help: "Required for Senior High sections, like Academic or TechPro.", check: (/** @type {any} */ value, /** @type {any} */ values) => (value && levelOf(values.grade_level_id) === "JHS" ? "Only Senior High sections have a track." : null), value: section?.track_id ?? "", options: [...options.tracks.map((/** @type {any} */ track) => ({ value: track.id, label: track.name }))] }] : []),
+        // No strands from S.Y. 2027-2028 on (Dec 3, 2026), as in config/school.php `strands_until`.
+        ...(hasShs && Number(year.name.slice(0, 4)) <= STRANDS_UNTIL ? [{ name: "strand", label: "Strand", requiredWhen: isShs, shownWhen: isShs, value: section?.strand ?? "", help: hasJhs ? "Required for Senior High sections, like Arts, Social Science and Humanities. Printed after the track." : "Like Arts, Social Science and Humanities. Printed after the track.", check: (/** @type {any} */ value, /** @type {any} */ values) => (String(value ?? "").trim() && levelOf(values.grade_level_id) === "JHS" ? "Only Senior High sections have a strand. Leave it empty." : String(value ?? "").length > 120 ? "Use at most 120 characters." : null) }] : []),
         { name: "adviser_id", label: "Adviser", type: "select", required: true, value: section?.adviser_id ?? "", options: teacherOptions("adviser"), help: "A teacher advises one section a year.", check: (value, values) => (value && value === values.co_adviser_id ? "The adviser and co-adviser must be different people." : null) },
         { name: "co_adviser_id", label: "Co-adviser", type: "select", value: section?.co_adviser_id ?? "", options: teacherOptions("co") },
       ],
       submitLabel: section ? "Save changes" : "Add section",
       onSubmit: async (values) => {
         const id = (/** @type {any} */ value) => (value === "" || value === null ? null : Number(value));
-        const body = { name: values.name, grade_level_id: Number(values.grade_level_id), shift: values.shift, track_id: hasShs ? id(values.track_id) : null, strand: hasShs && values.strand?.trim() ? values.strand.trim() : null, adviser_id: id(values.adviser_id), co_adviser_id: id(values.co_adviser_id), home_room_id: section?.home_room_id ?? null };
+        const body = { name: values.name, grade_level_id: Number(values.grade_level_id), shift: values.shift, track_id: isShs(values) ? id(values.track_id) : null, strand: !isShs(values) ? null : values.strand?.trim() ? values.strand.trim() : (section?.strand ?? null), adviser_id: id(values.adviser_id), co_adviser_id: id(values.co_adviser_id), home_room_id: section?.home_room_id ?? null };
         await changeRecord(section ? `/sections/${section.id}` : `/school-years/${year.id}/sections`, section ? "PUT" : "POST", body);
         return `${values.name} was ${section ? "saved" : "added"}.`;
       },
@@ -118,7 +126,8 @@ export async function render(container, { query }) {
     h(
       "div",
       { class: "space-y-5 p-4 sm:p-6" },
-      pageHeader({ icon: "team", title: "Sections", description: `The sections of S.Y. ${year.name}, each with its adviser and room.`, crumbs: [{ label: "Home", to: "/dashboard" }, { label: "Sections" }], actions: [session.user?.role === "super_admin" ? h("button", { type: "button", class: "btn btn-outline", onclick: editTracks }, icon("layers"), "Tracks (Senior High)") : null, h("a", { href: "/reports?tab=advisers", class: "btn btn-outline" }, icon("folder"), "Adviser summary"), h("button", { type: "button", class: "btn btn-primary", onclick: () => sectionForm() }, icon("plus"), "Add section")] }),
+      pageHeader({ icon: "team", title: "Sections", description: `The sections of S.Y. ${year.name}, each with its adviser and room.`, crumbs: [{ label: "Home", to: "/dashboard" }, { label: "Sections" }], actions: [session.user?.role === "super_admin" ? h("button", { type: "button", class: "btn btn-outline", onclick: editTracks }, icon("layers"), "Tracks (Senior High)") : null, h("a", { href: "/reports?tab=advisers", class: "btn btn-outline" }, icon("folder"), "Adviser summary"), h("button", { type: "button", class: "btn btn-primary", disabled: !gate.ready, onclick: () => sectionForm() }, icon("plus"), "Add section")] }),
+      gate.notice,
       content,
     ),
   );
@@ -135,7 +144,7 @@ export async function render(container, { query }) {
         content,
         h("div", { class: "card grid gap-3 p-3 sm:grid-cols-2" }, h("div", { class: "space-y-1" }, h("label", { class: "field-label" }, "Search"), searchInput), searchableSelect({ label: "Grade level", value: ui.grade, options: [{ value: "", label: "All grades" }, ...grades.map((grade) => ({ value: String(grade), label: `Grade ${grade}` }))], onChange: (value) => { ui.grade = String(value); draw(); } })),
         sections.length === 0
-          ? emptyState({ title: "No sections yet", text: "Add your first section. A schedule is made for each one.", action: h("button", { type: "button", class: "btn btn-primary", onclick: () => sectionForm() }, icon("plus"), "Add section") })
+          ? emptyState({ title: "No sections yet", text: "Add your first section. A schedule is made for each one.", action: h("button", { type: "button", class: "btn btn-primary", disabled: !gate.ready, onclick: () => sectionForm() }, icon("plus"), "Add section") })
           : shown.length === 0
             ? noMatches({
                 noun: "section",

@@ -20,6 +20,7 @@ import { watch } from "@/state/cache.js";
 import { session } from "@/state/session.js";
 import { termState } from "@/state/term.js";
 import { dataList } from "@/components/data-list.js";
+import { setupGate } from "@/components/setup-gate.js";
 
 /** The mode of learning of a subject (Nov 30, 2026). */
 const MODES = { F2F: "Face to face", ASYNC: "Asynchronous", BOTH: "Both" };
@@ -31,56 +32,59 @@ export async function render(container) {
     container.append(h("div", { class: "p-4 sm:p-6" }, emptyState({ title: "No school year yet", text: "Start a school year first, on the School Years page." })));
     return;
   }
-  const isAdmin = session.user?.role === "super_admin";
   const ui = { search: "", term: "", level: "" };
   const content = h("div", { class: "space-y-5" }, skeletonList(4));
   /** @type {any} */
   let options = { grade_levels: [], tracks: [], terms: [] };
 
-  const termName = (/** @type {number | null} */ termNo) => (termNo === null ? "Whole year" : options.terms.find((/** @type {any} */ term) => term.term_no === termNo)?.name ?? `${year.term_label} ${termNo}`);
+  const termName = (/** @type {number | null} */ termNo) => (termNo === null ? `Every ${year.term_label.toLowerCase()}` : options.terms.find((/** @type {any} */ term) => term.term_no === termNo)?.name ?? `${year.term_label} ${termNo}`);
+  /** "Offered for" (Dec 3, 2026): every term, one term, or not offered this school year. @param {any} subject */
+  const offeredFor = (subject) => (subject.is_active ? termName(subject.term_no) : "Not offered");
+  const gradeLabel = (/** @type {any} */ subject) => (subject.grade ? `Grade ${subject.grade}` : "Any grade");
 
+  const gate = await setupGate("subjects");
   const subjectForm = async (/** @type {any} */ subject = null) => {
+    if (!subject && !gate.ready) return;
     // The choices are loaded first, so a quick tap never opens an empty form.
     options = await getRecords(`/school-years/${year.id}/subject-options`);
     const others = (await getRecords(`/school-years/${year.id}/subjects`)).filter((/** @type {any} */ item) => item.id !== subject?.id);
-    /** The same name for the same time of the year and track is a repeat: said while typing. */
+    const grades = options.grade_levels.map((/** @type {any} */ grade) => ({ value: grade.id, label: `Grade ${grade.grade} (${grade.level === "SHS" ? "Senior High" : "Junior High"})` }));
+    const levelOf = (/** @type {any} */ gradeId) => options.grade_levels.find((/** @type {any} */ grade) => String(grade.id) === String(gradeId))?.level;
+    /** A name is entered once per grade level (Dec 3, 2026), whatever its term or track: said while typing. */
     const repeatOf = (/** @type {string} */ name, /** @type {Record<string, any>} */ values) => {
       const key = (name ?? "").trim().toLowerCase();
-      const termNo = isAdmin ? (values.term_no === "year" ? null : Number(values.term_no)) : null;
-      const trackId = subject?.track_id ?? null;
-      return key ? others.find((/** @type {any} */ item) => item.name.trim().toLowerCase() === key && item.term_no === termNo && (item.track_id ?? null) === trackId && (!isAdmin || !item.level || !values.level || item.level === values.level)) : undefined;
+      if (!key || !values.grade_level_id) return undefined;
+      return others.find((/** @type {any} */ item) => item.name.trim().toLowerCase() === key && (item.grade_level_id === null || String(item.grade_level_id) === String(values.grade_level_id)) && (!item.level || item.level === levelOf(values.grade_level_id)));
     };
+    const offeredChoices = [{ value: "all", label: `Every ${year.term_label.toLowerCase()}` }, ...options.terms.map((/** @type {any} */ term) => ({ value: String(term.term_no), label: term.name })), { value: "none", label: "Not offered this school year" }]
+      // Once it has teacher loading, its term stays; it can still be marked not offered.
+      .filter((choice) => !subject?.locked_reason || choice.value === "none" || choice.value === (subject.term_no === null ? "all" : String(subject.term_no)));
     openFormDialog({
       title: subject ? `Edit ${subject.name}` : "Add a subject",
       description: subject?.locked_reason ? `${subject.locked_reason} Its time of the year and track can no longer change.` : `For S.Y. ${year.name}. Just the subject: it is given to each section in the Schedule Plotter. The minutes are counted from the schedule.`,
       fields: [
-        { name: "name", label: "Subject Name", required: true, value: subject?.name ?? "", help: "Like Mathematics or Filipino.", check: (value, values) => (repeatOf(value, values) ? `${value.trim()} is already in the list.` : value.trim().length > 100 ? "Use at most 100 characters." : null) },
-        { name: "code", label: "Code", required: true, value: subject?.code ?? "", help: "Like MATH7 or GEN-MATH.", check: (value) => (value.trim().length > 20 ? "Use 20 characters or fewer." : null) },
-        // The Senior High details are the Admin's (team decision, Nov 21, 2026).
-        ...(isAdmin
-          ? [
-              { name: "level", label: "Department", type: /** @type {const} */ ("select"), required: true, value: subject?.level ?? "", help: "Junior High or Senior High. A Chairperson sees only Junior High subjects; the Master Teacher only Senior High ones.", options: [{ value: "JHS", label: "Junior High" }, { value: "SHS", label: "Senior High" }] },
-              { name: "term_no", label: year.term_label, type: /** @type {const} */ ("select"), required: true, value: subject ? (subject.term_no ?? "year") : "year", disabled: !!subject?.locked_reason, help: `Whole year, or one ${year.term_label.toLowerCase()} only.`, options: [{ value: "year", label: "Whole year" }, ...options.terms.map((/** @type {any} */ term) => ({ value: term.term_no, label: term.name }))] },
-            ]
-          : []),
+        { name: "name", label: "Subject Name", required: true, value: subject?.name ?? "", help: "Like Mathematics or Filipino.", check: (value, values) => (repeatOf(value, values) ? `${value.trim()} is already a ${grades.find((/** @type {any} */ grade) => String(grade.value) === String(values.grade_level_id))?.label.replace(/ \(.*/, "")} subject this school year.` : value.trim().length > 100 ? "Use at most 100 characters." : null) },
+        // A description, not a code (Dec 3, 2026): Senior High subjects have no real code.
+        { name: "code", label: "Description", value: subject?.code ?? "", help: "Like Core 11 or Effective Communication 11.", check: (value) => (value.trim().length > 100 ? "Use at most 100 characters." : null) },
+        { name: "grade_level_id", label: "Grade Level", type: /** @type {const} */ ("select"), required: true, value: subject?.grade_level_id ?? "", disabled: !!subject?.locked_reason && subject.grade_level_id !== null, help: "The grade this subject is for. Its department (Junior High or Senior High) follows.", options: grades },
+        { name: "offered", label: "Offered for", type: /** @type {const} */ ("select"), required: true, value: subject ? (subject.is_active ? (subject.term_no === null ? "all" : String(subject.term_no)) : "none") : "all", help: `Every ${year.term_label.toLowerCase()}, one ${year.term_label.toLowerCase()} only, or not offered this school year.`, options: offeredChoices },
         { name: "learning_mode", label: "Mode of learning", type: "select", required: true, value: subject?.learning_mode ?? "F2F", options: Object.entries(MODES).map(([value, label]) => ({ value, label })) },
-        { name: "is_priority", label: "Priority (placed first, like PE and Homeroom Guidance (HGP))", type: "checkbox", value: subject?.is_priority ?? false },
-        { name: "is_active", label: "Offered this school year", type: "checkbox", value: subject?.is_active ?? true },
+        { name: "is_priority", label: "Priority (placed first, like Homeroom Guidance (HGP), or PE when it is offered)", type: "checkbox", value: subject?.is_priority ?? false },
       ],
       submitLabel: subject ? "Save changes" : "Add subject",
       onSubmit: async (values) => {
-        // No grade and no minutes (beneficiary review, Nov 21, 2026): the grade comes from the
-        // section in the Schedule Plotter, and the minutes from the schedule.
+        // No minutes (beneficiary review, Nov 21, 2026): they are counted from the schedule.
         const body = {
-          ...(isAdmin ? { level: values.level } : {}),
+          grade_level_id: Number(values.grade_level_id),
+          level: levelOf(values.grade_level_id),
           track_id: subject?.track_id ?? null,
-          term_no: isAdmin ? (values.term_no === "year" ? null : Number(values.term_no)) : (subject?.term_no ?? null),
-          code: values.code.trim(),
+          term_no: values.offered === "all" || values.offered === "none" ? (values.offered === "none" ? (subject?.term_no ?? null) : null) : Number(values.offered),
+          code: values.code.trim() || null,
           name: values.name.trim(),
           subject_type: subject?.subject_type ?? "core",
           learning_mode: values.learning_mode,
           is_priority: values.is_priority,
-          is_active: values.is_active,
+          is_active: values.offered !== "none",
         };
         await changeRecord(subject ? `/subjects/${subject.id}` : `/school-years/${year.id}/subjects`, subject ? "PUT" : "POST", body);
         return `${body.name} was ${subject ? "saved" : "added"}.`;
@@ -117,14 +121,15 @@ export async function render(container) {
 
   // Senior High tracks, shared by every school year. Only the Admin deletes one, and only when no
   // section or subject uses it (the server says which).
-  const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input pl-10", placeholder: "Name, code or track", "aria-label": "Search subjects", oninput: onSearch((value) => { ui.search = value; draw(); }) }));
+  const searchInput = /** @type {HTMLInputElement} */ (h("input", { type: "search", class: "input pl-10", placeholder: "Name, description, grade or track", "aria-label": "Search subjects", oninput: onSearch((value) => { ui.search = value; draw(); }) }));
 
   replace(
     container,
     h(
       "div",
       { class: "space-y-5 p-4 sm:p-6" },
-      pageHeader({ icon: "book", title: "Subjects", description: `The subjects of S.Y. ${year.name}. They are given to each section in the Schedule Plotter.`, crumbs: [{ label: "Home", to: "/dashboard" }, { label: "Subjects" }], actions: [h("button", { type: "button", class: "btn btn-primary", onclick: () => subjectForm() }, icon("plus"), "Add subject")] }),
+      pageHeader({ icon: "book", title: "Subjects", description: `The subjects of S.Y. ${year.name}. They are given to each section in the Schedule Plotter.`, crumbs: [{ label: "Home", to: "/dashboard" }, { label: "Subjects" }], actions: [h("button", { type: "button", class: "btn btn-primary", disabled: !gate.ready, onclick: () => subjectForm() }, icon("plus"), "Add subject")] }),
+      gate.notice,
       content,
     ),
   );
@@ -143,11 +148,11 @@ export async function render(container) {
         items: subjects,
         columns: [
           { label: "Subject", primary: true, cell: (subject) => h("span", { class: "font-semibold" }, subject.name) },
-          { label: "Code", cell: (subject) => subject.code ?? "–" },
+          { label: "Description", cell: (subject) => subject.code ?? "–" },
+          { label: "Grade", cell: gradeLabel },
           { label: "Department", cell: (subject) => h("span", { class: `badge ${subject.level === "SHS" ? "bg-violet-100 text-violet-900 dark:bg-violet-900 dark:text-violet-100" : subject.level === "JHS" ? "bg-teal-100 text-teal-900 dark:bg-teal-900 dark:text-teal-100" : "bg-surface-muted text-muted-foreground"}` }, subject.level === "SHS" ? "Senior High" : subject.level === "JHS" ? "Junior High" : "Both") },
           { label: "Mode of learning", cell: (subject) => MODES[/** @type {keyof typeof MODES} */ (subject.learning_mode)] ?? "Face to face" },
-          ...(isAdmin ? [{ label: year.term_label, cell: (/** @type {any} */ subject) => [termName(subject.term_no), subject.track ? ` · ${subject.track}` : ""].join("") }] : []),
-          { label: "Status", cell: (subject) => h("span", { class: "flex flex-wrap gap-1" }, subject.is_priority ? h("span", { class: "badge bg-sky-100 text-sky-900 dark:bg-sky-900 dark:text-sky-100" }, "Priority") : null, h("span", { class: `badge ${subject.is_active ? "bg-success/10 text-success" : "bg-surface-muted text-muted-foreground"}` }, subject.is_active ? "Offered" : "Not offered")) },
+          { label: "Offered for", cell: (subject) => h("span", { class: "flex flex-wrap gap-1" }, h("span", { class: `badge ${subject.is_active ? "bg-success/10 text-success" : "bg-surface-muted text-muted-foreground"}` }, offeredFor(subject)), subject.is_priority ? h("span", { class: "badge bg-sky-100 text-sky-900 dark:bg-sky-900 dark:text-sky-100" }, "Priority") : null) },
         ],
         actions: (subject) => [
           h("button", { type: "button", class: "btn btn-quiet size-11 p-0", "aria-label": `Edit ${subject.name}`, title: "Edit", onclick: () => subjectForm(subject) }, icon("pencil", "size-4")),
@@ -161,7 +166,7 @@ export async function render(container) {
       const subjects = await getRecords(`/school-years/${year.id}/subjects`);
       options = await getRecords(`/school-years/${year.id}/subject-options`);
       const words = ui.search.trim().toLowerCase();
-      const shown = subjects.filter((/** @type {any} */ subject) => (ui.term === "" || String(subject.term_no ?? "year") === ui.term) && (!ui.level || !subject.level || subject.level === ui.level) && (!words || `${subject.name} ${subject.code ?? ""} ${subject.track ?? ""}`.toLowerCase().includes(words)));
+      const shown = subjects.filter((/** @type {any} */ subject) => (ui.term === "" || String(subject.term_no ?? "year") === ui.term) && (!ui.level || !subject.level || subject.level === ui.level) && (!words || `${subject.name} ${subject.code ?? ""} ${gradeLabel(subject)} ${subject.track ?? ""}`.toLowerCase().includes(words)));
       const levelButton = (/** @type {string} */ value, /** @type {string} */ label) => h("button", { type: "button", "aria-pressed": String(ui.level === value), class: `btn border ${ui.level === value ? "border-brand bg-brand text-white" : "bg-surface"}`, onclick: () => { ui.level = value; draw(); } }, label);
 
       replace(
@@ -171,17 +176,17 @@ export async function render(container) {
           { class: "card flex flex-col gap-3 p-3 lg:flex-row lg:items-end lg:justify-between" },
           h("div", { role: "group", "aria-label": "Department", class: "flex flex-wrap gap-2" }, levelButton("", "All"), levelButton("JHS", "Junior High"), levelButton("SHS", "Senior High")),
           h("div", { class: "relative min-w-0 lg:w-80" }, h("span", { class: "pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" }, icon("search")), searchInput),
-          !isAdmin ? null : h("div", { class: "lg:w-56" }, searchableSelect({ label: "Filter", placeholder: `Whole year or a ${year.term_label.toLowerCase()}`, value: ui.term, options: [{ value: "year", label: "Whole year" }, ...options.terms.map((/** @type {any} */ term) => ({ value: String(term.term_no), label: term.name }))], onChange: (value) => { ui.term = String(value); draw(); } })),
+          h("div", { class: "lg:w-56" }, searchableSelect({ label: "Offered for", placeholder: `Every ${year.term_label.toLowerCase()} or one`, value: ui.term, options: [{ value: "year", label: `Every ${year.term_label.toLowerCase()}` }, ...options.terms.map((/** @type {any} */ term) => ({ value: String(term.term_no), label: term.name }))], onChange: (value) => { ui.term = String(value); draw(); } })),
           // With "Any time" gone (Nov 30, 2026), this shows every subject again.
-          !isAdmin || !ui.term ? null : h("button", { type: "button", class: "btn btn-outline", onclick: () => { ui.term = ""; draw(); } }, icon("x"), "Clear filter"),
+          !ui.term ? null : h("button", { type: "button", class: "btn btn-outline", onclick: () => { ui.term = ""; draw(); } }, icon("x"), "Clear filter"),
         ),
         subjects.length === 0
-          ? emptyState({ title: "No subjects yet", text: `Add the subjects of S.Y. ${year.name}: just their names. They are given to each section in the Schedule Plotter.`, action: h("button", { type: "button", class: "btn btn-primary", onclick: () => subjectForm() }, icon("plus"), "Add subject") })
+          ? emptyState({ title: "No subjects yet", text: `Add the subjects of S.Y. ${year.name}: just their names. They are given to each section in the Schedule Plotter.`, action: h("button", { type: "button", class: "btn btn-primary", disabled: !gate.ready, onclick: () => subjectForm() }, icon("plus"), "Add subject") })
           : shown.length === 0
             ? noMatches({
                 noun: "subject",
                 search: ui.search,
-                filters: [ui.level === "JHS" ? "Junior High" : ui.level === "SHS" ? "Senior High" : null, ui.term === "year" ? "Whole year" : ui.term ? termName(Number(ui.term)) : null],
+                filters: [ui.level === "JHS" ? "Junior High" : ui.level === "SHS" ? "Senior High" : null, ui.term === "year" ? termName(null) : ui.term ? termName(Number(ui.term)) : null],
                 onClear: () => {
                   Object.assign(ui, { search: "", term: "", level: "" });
                   searchInput.value = "";

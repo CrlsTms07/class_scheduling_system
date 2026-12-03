@@ -1,6 +1,6 @@
 // @ts-check
 import { describe, expect, it } from "vitest";
-import { addTimeProblem, ownTimetable, classEnd, classMinutes, classPart, dayTotals, defaultDays, entryAt, fittingPeriods, hasSubject, isComplete, minutesText, nextSubject, planMove, progressPercent, progressText, subjectColor } from "./schedule.js";
+import { addTimeProblem, classProblem, ownTimetable, seniorHighProblem, classEnd, classMinutes, classPart, dayTotals, defaultDays, entryAt, fittingPeriods, hasSubject, isComplete, minutesText, nextSubject, planMove, progressPercent, progressText, subjectColor } from "./schedule.js";
 
 /** @typedef {import("./schedule.js").Loading} Loading */
 
@@ -244,5 +244,52 @@ describe("ownTimetable (class hours of a session may overlap, Dec 2, 2026)", () 
     expect(entryAt(plotter.entries, 3, long, slots)).toBeUndefined();
     expect(entryAt(plotter.entries, 3, short, slots)?.subject).toBe("English");
     expect(entryAt(plotter.entries, 1, long, slots)?.subject).toBe("Math");
+  });
+});
+
+describe("seniorHighProblem (Dec 3, 2026)", () => {
+  const shs = (/** @type {number} */ grade, /** @type {any[]} */ entries = []) => /** @type {any} */ ({ section: { level: "SHS", grade }, entries, patterns: [] });
+  const check = (/** @type {any} */ plotter, /** @type {Partial<{ subject: string | null, start: string, end: string, kind: "session" | "async", days: number[] }>} */ input) => seniorHighProblem(plotter, { subject: null, start: "07:00", end: "08:00", kind: "session", days: [1], ...input });
+
+  it("checks a Grade 12 asynchronous class against its morning hours, not its PM session", () => {
+    const pm = /** @type {any} */ ({ section: { level: "SHS", grade: 12, shift_window: { name: "PM session", from: "12:00", to: "19:30" } }, entries: [], patterns: [] });
+    expect(addTimeProblem(pm, { days: [1], start: "07:00", end: "08:00", kind: "async" })).toBeNull();
+    expect(addTimeProblem(pm, { days: [1], start: "07:00", end: "08:00", kind: "session" })).toMatch(/PM session starts at 12:00 PM/);
+  });
+  it("keeps Grade 12's asynchronous session in the morning", () => {
+    expect(check(shs(12), { kind: "async", start: "10:30", end: "12:30" })).toMatch(/^Grade 12's asynchronous session is in the morning/);
+    expect(check(shs(12), { kind: "async", start: "07:00", end: "08:30" })).toBeNull();
+    expect(check(shs(11), { kind: "async", start: "13:20", end: "14:50" })).toBeNull();
+  });
+  it("takes HGP once a week, exactly 60 minutes", () => {
+    expect(check(shs(11), { subject: "Homeroom Guidance", days: [1, 2] })).toBe("Senior High HGP is once a week: choose one day only.");
+    expect(check(shs(11), { subject: "HGP", end: "08:30" })).toMatch(/exactly 60 minutes a week; this is 90 minutes/);
+    expect(check(shs(11, [{ day: 3, start_time: "09:00", end_time: "10:00", subject: "Homeroom Guidance" }]), { subject: "Homeroom Guidance" })).toMatch(/already has HGP on Wednesday, 9:00 AM – 10:00 AM/);
+    expect(check(shs(11), { subject: "Homeroom Guidance" })).toBeNull();
+  });
+  it("keeps Grade 12 HGP out of the morning (Dec 4, 2026)", () => {
+    expect(check(shs(12), { subject: "HGP", start: "07:00", end: "08:00" })).toBe("Grade 12 HGP is not in the morning: choose a time from 12:00 PM on.");
+    expect(check(shs(12), { subject: "HGP", start: "13:00", end: "14:00" })).toBeNull();
+  });
+});
+
+describe("classProblem (said while Add Schedule is filled in, Dec 4, 2026)", () => {
+  const plotter = /** @type {any} */ ({
+    section: { level: "SHS", grade: 11 },
+    shift_windows: { AM: { name: "AM session", from: "06:00", to: "15:00" } },
+    loading: [{ id: 7, subject_id: 70 }],
+    entries: [{ day: 1, start_time: "12:20", end_time: "14:20", section_subject_id: 7, is_async: false }],
+    patterns: [],
+  });
+  const check = (/** @type {any} */ input) => classProblem(plotter, { subjectId: 70, subject: "General Mathematics", teacher: null, start: "14:40", end: "16:00", kind: "session", days: [1], ...input });
+
+  it("says a subject already face to face that day, but lets an asynchronous one through", () => {
+    expect(check({})).toBe("General Mathematics is already face to face on Monday (12:20 PM – 2:20 PM). A subject is face to face once a day: choose another day, or make it asynchronous.");
+    expect(check({ kind: "async" })).toBeNull();
+    expect(check({ days: [2] })).toBeNull();
+  });
+  it("says a teacher outside their session's hours", () => {
+    expect(check({ days: [2], teacher: { name: "N Dime", shift: "AM" } })).toBe("N Dime has the AM Session (6:00 AM – 3:00 PM); this class is 2:40 PM – 4:00 PM. Choose a time inside it, or another teacher.");
+    expect(check({ days: [2], start: "13:00", end: "14:00", teacher: { name: "N Dime", shift: "AM" } })).toBeNull();
   });
 });

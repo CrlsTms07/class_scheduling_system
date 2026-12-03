@@ -13,13 +13,13 @@ import { skeletonPage } from "@/components/loading.js";
 import { searchableSelect } from "@/components/searchable-select.js";
 import { timePicker } from "@/components/time-picker.js";
 import { toast } from "@/components/toast.js";
-import { errorMessage } from "@/api/client.js";
+import { api, errorMessage } from "@/api/client.js";
 import { changeRecord } from "@/api/records.js";
 import { assignSlot, clearSlot, conflictDetailsOf, getPlotter, plotterKey, quickAddTeacher, resolvePeriod } from "@/api/schedule.js";
 import { assignTeacher, getSectionLoading, teacherHint } from "@/api/teacher-loading.js";
 import { watch } from "@/state/cache.js";
 import { selectTerm, termState } from "@/state/term.js";
-import { DAY_NAMES, STATUS_COLORS, STATUS_LABELS, addTimeProblem, hasSubject, slotOwner } from "@/lib/schedule.js";
+import { DAY_NAMES, FLAG_FIXES, STATUS_COLORS, STATUS_LABELS, addTimeProblem, classProblem, hasSubject, seniorHighProblem, slotOwner } from "@/lib/schedule.js";
 import { SHIFT_LABELS } from "@/lib/shifts.js";
 import { formatTime, minutesBetween, timeRange } from "@/lib/time.js";
 import { flagsPanel, statusNotices } from "./panels.js";
@@ -121,7 +121,12 @@ export async function render(container, { params, navigate }) {
       subjectId: /** @type {number | null} */ (plotter.loading.find((item) => item.id === oldEntry?.section_subject_id)?.subject_id ?? null),
       teacherId: /** @type {number | null} */ (plotter.loading.find((item) => item.id === oldEntry?.section_subject_id)?.teacher_id ?? null),
       label: oldBreak?.label ?? "",
+      // The section's classroom, or a laboratory for this class (Dec 4, 2026).
+      roomId: /** @type {number | null} */ (oldEntry?.room_id ?? plotter.section.home_room_id),
     };
+    const roomChoices = plotter.rooms
+      .filter((room) => room.id === plotter.section.home_room_id || room.is_lab)
+      .map((room) => ({ value: room.id, label: room.id === plotter.section.home_room_id ? `${room.label} (classroom)` : `${room.label}${room.room_name ? ` – ${room.room_name}` : ""}` }));
     // What is being edited is not in the way of its own new time.
     const others = { ...plotter, entries: plotter.entries.filter((entry) => entry !== oldEntry), patterns: plotter.patterns.map((pattern) => ({ ...pattern, slots: pattern.slots.filter((slot) => slot.id !== oldBreak?.id) })) };
     const daysText = () => (state.days.length > 1 ? "Monday – Thursday" : DAY_NAMES[state.days[0]]);
@@ -133,10 +138,38 @@ export async function render(container, { params, navigate }) {
     const timeError = h("div", { "aria-live": "polite" });
     const submit = /** @type {HTMLButtonElement} */ (h("button", { type: "button", class: "btn btn-primary" }, editing ? "Save changes" : "Submit"));
     /** Said as soon as the times are chosen: a time already used, cutting into a class hour, and so on. */
-    const checkTime = () => {
-      const problem = addTimeProblem(others, { days: state.days, start: start.getValue(), end: end.getValue(), kind: state.kind });
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let askTimer;
+    let asked = 0;
+    const sayProblem = (/** @type {string | null} */ problem) => {
       replace(timeError, problem ? h("p", { role: "alert", class: "rounded-lg border border-danger/40 bg-danger/5 p-3 text-sm text-danger" }, problem) : null);
       submit.disabled = !!problem;
+    };
+    const checkTime = () => {
+      const times = { days: state.days, start: start.getValue(), end: end.getValue(), kind: state.kind };
+      const subject = subjects.find((item) => item.id === state.subjectId)?.name ?? null;
+      const chosen = teachers.find((teacher) => teacher.id === state.teacherId);
+      const problem = addTimeProblem(others, times) ?? seniorHighProblem(others, { ...times, subject }) ?? classProblem(others, { ...times, subjectId: state.subjectId, subject, teacher: chosen ? { name: chosen.name, shift: chosen.shift } : null });
+      sayProblem(problem);
+      // Then the clashes with other sections (the same teacher or room at that time), asked from the server
+      // while the form is filled in (Dec 4, 2026); nothing is saved.
+      clearTimeout(askTimer);
+      const roomId = state.kind === "session" ? state.roomId : null;
+      if (!problem && times.start && times.end && state.kind !== "break" && (state.teacherId || roomId)) {
+        const ask = ++asked;
+        askTimer = setTimeout(async () => {
+          const query = new URLSearchParams({ start_time: /** @type {string} */ (times.start), end_time: /** @type {string} */ (times.end) });
+          for (const item of state.days) query.append("days[]", String(item));
+          if (state.teacherId) query.set("teacher_id", String(state.teacherId));
+          if (roomId) query.set("room_id", String(roomId));
+          try {
+            const { data } = /** @type {{ data: { message: string }[] }} */ (await api(`/terms/${termId}/sections/${sectionId}/check-time?${query}`));
+            if (ask === asked && data.length) sayProblem(`This cannot be saved: ${data.map((conflict) => conflict.message).join(" ")} Choose another time${state.teacherId ? ", teacher" : ""}${roomId ? " or room" : ""}.`);
+          } catch {
+            // The server says it again on Submit.
+          }
+        }, 300);
+      }
       return problem;
     };
     const was = oldEntry ?? oldBreak;
@@ -228,6 +261,9 @@ export async function render(container, { params, navigate }) {
         timeError,
         quickTimes(),
         state.kind === "break" ? null : [subjectField(), teacherField()],
+        state.kind === "session"
+          ? searchableSelect({ label: "Room", placeholder: "Choose the room", value: state.roomId, options: roomChoices, help: "The section's classroom, or a laboratory (like the Computer Laboratory) for this class.", onChange: (value) => { state.roomId = Number(value); checkTime(); } })
+          : null,
         state.kind === "async" ? h("p", { class: "field-help" }, "An asynchronous class needs no room.") : null,
       );
       checkTime();
@@ -248,7 +284,7 @@ export async function render(container, { params, navigate }) {
       if (checkTime()) return;
       if (state.kind !== "break" && !state.subjectId) return showError(subjects.length ? "Choose the subject of this class." : "There are no subjects yet. Add them on the Subjects page first.");
       if (state.kind !== "break" && !state.teacherId) return showError(`Choose the teacher of ${subjects.find((item) => item.id === state.subjectId)?.name ?? "this subject"}.`);
-      if (state.kind === "session" && !plotter.section.home_room_id) return showError("This section has no classroom yet. Put it in a room in step 1 first.");
+      if (state.kind === "session" && !state.roomId) return showError(roomChoices.length ? "Choose the room of this class: the section's classroom or a laboratory." : "This section has no classroom yet. Put it in a room in step 1 first.");
       setBusy(submit, true, "Saving...");
       try {
         if (oldBreak) {
@@ -274,7 +310,7 @@ export async function render(container, { params, navigate }) {
           /** @type {Map<number, number[]>} */
           const bySlot = new Map();
           for (const item of state.days) bySlot.set(slots[String(item)], [...(bySlot.get(slots[String(item)]) ?? []), item]);
-          for (const [slotId, days] of bySlot) await assignSlot(termId, sectionId, { slotId, section_subject_id: loadingId, room_id: state.kind === "async" ? null : plotter.section.home_room_id, days });
+          for (const [slotId, days] of bySlot) await assignSlot(termId, sectionId, { slotId, section_subject_id: loadingId, room_id: state.kind === "async" ? null : state.roomId, days });
           toast.success(`${subject?.name} was ${oldEntry ? "saved" : "added"} on ${daysText()}, ${timeRange(from, to)}.`);
           } catch (error) {
             if (isMoved && oldSlot && oldEntry?.section_subject_id) await assignSlot(termId, sectionId, { slotId: oldSlot.id, section_subject_id: oldEntry.section_subject_id, room_id: oldEntry.room_id, days: [day] }).catch(() => undefined);
@@ -360,6 +396,20 @@ export async function render(container, { params, navigate }) {
     );
   };
 
+  /** The problems of step 2, each straight to the point with how to fix it (Dec 4, 2026). */
+  const showProblems = () => {
+    const items = [
+      ...(plotter.entries.some(hasSubject) ? [] : [{ message: "There are no classes yet.", fix: "Open a day, then press Add Schedule." }]),
+      ...plotter.flags.map((flag) => ({ message: flag.message, fix: FLAG_FIXES[flag.type]?.text ?? null })),
+    ];
+    const { close } = openDialog({
+      title: `${items.length} ${items.length === 1 ? "problem" : "problems"} to fix`,
+      description: "Fix each one here in step 2. The timetable opens once nothing is left.",
+      body: h("ol", { class: "space-y-3" }, items.map((item, index) => h("li", { class: "rounded-lg border border-danger/30 bg-danger/5 p-3 text-sm" }, h("p", { class: "font-semibold text-danger" }, `${index + 1}. ${item.message}`), item.fix ? h("p", { class: "mt-1" }, h("span", { class: "font-medium" }, "How to fix: "), item.fix) : null))),
+      footer: h("button", { type: "button", class: "btn btn-primary", onclick: () => close() }, "OK"),
+    });
+  };
+
   const draw = () => {
     const { section, status } = plotter;
     const problems = stepTwoProblems(plotter);
@@ -397,7 +447,10 @@ export async function render(container, { params, navigate }) {
         h(
           "div",
           { class: "sticky bottom-0 z-20 -mx-4 flex flex-col gap-2 border-t bg-surface/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:flex-row sm:items-center sm:justify-between sm:px-6" },
-          h("p", { class: `text-sm ${problems.length ? "text-warning" : "text-success"}` }, problems.length ? `Fix first: ${problems[0]}${problems.length > 1 ? ` (and ${problems.length - 1} more)` : ""}` : "No errors. Check that every day is complete, then go on."),
+          // A short line and View (Dec 4, 2026): the problems open in a list, each with how to fix it.
+          problems.length
+            ? h("div", { class: "flex flex-wrap items-center gap-3" }, h("p", { role: "alert", class: "text-sm font-medium text-danger" }, `${problems.length} ${problems.length === 1 ? "problem" : "problems"} to fix before the timetable.`), h("button", { type: "button", class: "btn btn-outline", onclick: showProblems }, icon("alert"), "View"))
+            : h("p", { class: "text-sm text-success" }, "No errors. Check that every day is complete, then go on."),
           h(
             "button",
             {

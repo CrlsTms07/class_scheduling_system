@@ -4,7 +4,7 @@
  * and which periods a class may go to (UI requirement 6, confirmed Nov 17, 2026).
  */
 import { formatTime, minutesBetween, timeRange } from "./time.js";
-import { shiftHoursProblem } from "./shifts.js";
+import { shiftHoursProblem, shiftHoursText } from "./shifts.js";
 
 /**
  * @typedef {{ id: number, period_no: number | null, label: string | null, start_time: string, end_time: string, minutes: number, is_break: boolean, is_async?: boolean }} TimeSlot
@@ -26,7 +26,7 @@ import { shiftHoursProblem } from "./shifts.js";
  * @property {ScheduleEntry[]} entries
  * @property {{ id: number, name: string }[]} activities
  * @property {{ grade: number, all: number }} apply_counts
- * @property {{ id: number, label: string }[]} rooms
+ * @property {{ id: number, label: string, room_name?: string | null, is_lab?: boolean }[]} rooms
  * @property {ScheduleFlag[]} flags
  * @typedef {{ slot_id: number, minutes: number, free_days: number[], busy: { day: number, reason: string }[] }} FreePeriod
  */
@@ -396,19 +396,20 @@ export function subjectColor(sectionSubjectId, isColored = true) {
 /** How to fix each kind of flag, and where, when it is not on this page. */
 /** @type {Record<string, { text: string, to?: string, label?: string }>} */
 export const FLAG_FIXES = {
-  minutes_under: { text: "Place this subject in one more free period." },
-  no_teacher: { text: "Choose its teacher in step 3 of the Schedule Plotter (Assign Teacher)." },
-  homeroom_missing: { text: "Add Homeroom Guidance to this section and place it (tap HGP on the schedule)." },
-  minutes_over: { text: "Remove a period of this subject: Homeroom Guidance is at most 40 minutes a week in Junior High and 60 in Senior High." },
-  shs_blocks: { text: "In step 2, add the missing face-to-face block or asynchronous class with Add Schedule, or delete the extra one, so the subject has its weekly minutes." },
-  no_adviser: { text: "Choose an adviser for this section.", to: "/sections", label: "Sections" },
-  open_slots: { text: "Choose a subject for each open slot, or clear the slot." },
-  no_room: { text: "Give the section its home room; its classes take it.", to: "/sections", label: "Sections" },
-  overlaps_break: { text: "Move the class out of the break, to a period of the schedule." },
-  outside_shift: { text: "Move the class to a period inside the section's shift." },
-  teacher_shift: { text: "Move the class inside the teacher's shift, or choose another teacher." },
-  teacher_day_hours: { text: "Move one of the teacher's classes on that day to another day, or give it to another teacher." },
-  teacher_overloaded: { text: "Give one of the teacher's subjects to someone else in step 3 of the Schedule Plotter. An advisory counts as 1 load.", to: "/teachers", label: "Teachers" },
+  minutes_under: { text: "Add one more class of this subject: open a day, then Add Schedule." },
+  no_teacher: { text: "Edit one of its classes, then choose its teacher." },
+  homeroom_missing: { text: "Open a day, press Add Schedule, then choose Homeroom Guidance (once a week, 60 minutes)." },
+  minutes_over: { text: "Delete or shorten a Homeroom Guidance class: at most 40 minutes a week in Junior High and 60 in Senior High." },
+  subject_twice_a_day: { text: "A subject is face to face once a day (one face-to-face and one asynchronous class are fine). Open that day, then Delete one of the two, Edit it to another day, or make one asynchronous." },
+  priority_missing: { text: "Priority subjects must be on the schedule. Open a day, press Add Schedule, then choose this subject." },
+  no_adviser: { text: "Choose an adviser for this section on the Sections page.", to: "/sections", label: "Sections" },
+  open_slots: { text: "Edit each class with no subject and choose one, or Delete it." },
+  no_room: { text: "Put the section in its classroom in step 1, or Edit the class and choose a room.", to: "/plotter", label: "Step 1" },
+  overlaps_break: { text: "Edit the class and choose a time outside the BREAK." },
+  outside_shift: { text: "Edit the class and choose a time inside the section's session." },
+  teacher_shift: { text: "Edit the class: choose a time inside the teacher's session, or another teacher." },
+  teacher_day_hours: { text: "Edit one of the teacher's classes on that day: move it to another day, or choose another teacher." },
+  teacher_overloaded: { text: "Edit one of the teacher's classes and choose another teacher. A teacher carries at most 5 classes a term.", to: "/teachers", label: "Teachers" },
 };
 
 /**
@@ -429,7 +430,9 @@ export function addTimeProblem(plotter, { days, start, end, kind }) {
     const hint = minutesBetween(start, flipped) > 0 && minutesBetween(start, flipped) <= 360 ? ` Did you mean ${formatTime(flipped)}? Tap ${hour < 12 ? "PM" : "AM"} under End Time.` : "";
     return `The end time (${formatTime(end)}) is before the start time (${formatTime(start)}).${hint}`;
   }
-  const outside = shiftHoursProblem(plotter.section.shift_window, start, end);
+  // A Grade 12 asynchronous class keeps its own morning hours instead of its session's (Dec 3, 2026).
+  const ownAsyncHours = kind === "async" && plotter.section.level === "SHS" && ASYNC_HOURS[/** @type {12} */ (plotter.section.grade)];
+  const outside = ownAsyncHours ? null : shiftHoursProblem(plotter.section.shift_window, start, end);
   if (outside) return outside;
   const overlaps = (/** @type {{ start_time: string, end_time: string }} */ item) => item.start_time.slice(0, 5) < end && item.end_time.slice(0, 5) > start;
   for (const day of days) {
@@ -443,6 +446,52 @@ export function addTimeProblem(plotter, { days, start, end, kind }) {
       if (slot.is_break) return isSame && kind === "break" ? `${DAY_NAMES[day]} already has a BREAK at ${timeRange(slot.start_time, slot.end_time)}.` : `${DAY_NAMES[day]} has a BREAK at ${timeRange(slot.start_time, slot.end_time)}. Choose a time around it.`;
       if (isSame && (kind === "break" || !!slot.is_async !== (kind === "async"))) return `${timeRange(slot.start_time, slot.end_time)} on ${DAY_NAMES[day]} is ${slot.is_async ? "the asynchronous session" : "a class hour"}. Choose another time.`;
     }
+  }
+  return null;
+}
+
+/** Grade 12's asynchronous hours (Dec 3, 2026), as in config/school.php `async_hours`. */
+export const ASYNC_HOURS = { 12: { from: "06:00", to: "12:00" } };
+/** The earliest start of HGP by grade (Dec 4, 2026), as in config/school.php `homeroom_from`. */
+export const HOMEROOM_FROM = { 12: "12:00" };
+
+/**
+ * Senior High rules said while choosing (Dec 3, 2026), or null: HGP once a week and exactly 60 minutes,
+ * and Grade 12's asynchronous session from 6:00 AM up to 12:00 noon. The server refuses the same.
+ * @param {Plotter} plotter  without the class being edited
+ * @param {{ subject: string | null, start: string | null, end: string | null, kind: "session" | "break" | "async", days: number[] }} input
+ * @returns {string | null}
+ */
+export function seniorHighProblem(plotter, { subject, start, end, kind, days }) {
+  if (plotter.section.level !== "SHS" || !start || !end || kind === "break") return null;
+  const hours = kind === "async" ? ASYNC_HOURS[/** @type {12} */ (plotter.section.grade)] : null;
+  if (hours && (start < hours.from || end > hours.to)) return `Grade ${plotter.section.grade}'s asynchronous session is in the morning, from ${formatTime(hours.from)} up to ${formatTime(hours.to)} noon.`;
+  if (!subject || !/home\s*room|\bhgp\b/i.test(subject)) return null;
+  if (days.length > 1) return "Senior High HGP is once a week: choose one day only.";
+  const from = HOMEROOM_FROM[/** @type {12} */ (plotter.section.grade)];
+  if (from && start < from) return `Grade ${plotter.section.grade} HGP is not in the morning: choose a time from ${formatTime(from)} on.`;
+  if (minutesBetween(start, end) !== 60) return `Senior High HGP takes exactly 60 minutes a week; this is ${minutesBetween(start, end)} minutes. Choose a 60-minute time, like 7:00 AM – 8:00 AM.`;
+  const other = plotter.entries.find((entry) => entry.subject && /home\s*room|\bhgp\b/i.test(entry.subject));
+  return other ? `This section already has HGP on ${DAY_NAMES[/** @type {1} */ (other.day)]}, ${timeRange(other.start_time, other.end_time)}. Senior High HGP is once a week: edit or delete that one first.` : null;
+}
+
+/**
+ * Class rules said while Add Schedule is filled in (Dec 4, 2026), or null: the same subject face to face twice
+ * on a day (one face-to-face and one asynchronous class are fine), and a teacher outside their session's hours.
+ * @param {Plotter & { shift_windows?: Record<string, import("./shifts.js").ShiftWindow> }} plotter  without the class being edited
+ * @param {{ subjectId: number | null, subject?: string | null, teacher?: { name: string, shift: string } | null, start: string | null, end: string | null, kind: "session" | "break" | "async", days: number[] }} input
+ * @returns {string | null}
+ */
+export function classProblem(plotter, { subjectId, subject, teacher, start, end, kind, days }) {
+  if (!start || !end || kind === "break") return null;
+  if (kind === "session" && subjectId) {
+    const loadingIds = new Set(plotter.loading.filter((item) => item.subject_id === subjectId).map((item) => item.id));
+    const same = plotter.entries.find((entry) => days.includes(entry.day) && !entry.is_async && entry.section_subject_id !== null && loadingIds.has(entry.section_subject_id));
+    if (same) return `${subject ?? "This subject"} is already face to face on ${DAY_NAMES[/** @type {1} */ (same.day)]} (${timeRange(same.start_time, same.end_time)}). A subject is face to face once a day: choose another day, or make it asynchronous.`;
+  }
+  const window = teacher && teacher.shift !== "WHOLE_DAY" ? plotter.shift_windows?.[teacher.shift] : null;
+  if (teacher && window && ((window.from && start < window.from) || (window.to && end > window.to))) {
+    return `${teacher.name} has the ${window.name.replace(/session/i, "Session")} (${shiftHoursText(window)?.replace(/^[^:]*: /, "")}); this class is ${timeRange(start, end)}. Choose a time inside it, or another teacher.`;
   }
   return null;
 }

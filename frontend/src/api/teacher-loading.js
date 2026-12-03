@@ -112,9 +112,9 @@ export function shiftWarning(teacherShift, sectionShift) {
  * @param {boolean} [isFull]
  */
 export function teacherHint(teacher, isFull = false) {
-  // Loads = subjects + 1 for an advisory (team decision, Nov 22, 2026).
-  const advisory = teacher.advises ? `, incl. advisory of ${teacher.advises}` : "";
-  const load = isFull ? `Full load (${teacher.assigned} of ${teacher.limit} loads${advisory})` : `${teacher.assigned} of ${teacher.limit} loads${advisory}`;
+  // Loads are classes (team decision, Dec 3, 2026); the advisory is only named.
+  const advisory = teacher.advises ? ` · adviser of ${teacher.advises}` : "";
+  const load = isFull ? `Full load (${teacher.assigned} of ${teacher.limit} classes)${advisory}` : `${teacher.assigned} of ${teacher.limit} classes${advisory}`;
   if (!teacher.from_level) return load;
   return [`From ${teacher.from_level === "JHS" ? "Junior High" : "Senior High"}`, teacher.department, load].filter(Boolean).join(" · ");
 }

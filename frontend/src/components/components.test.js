@@ -1,6 +1,7 @@
 // @ts-check
 import { describe, expect, it, vi } from "vitest";
 import { searchableSelect } from "./searchable-select.js";
+import { missingStep } from "./setup-gate.js";
 import { timePicker } from "./time-picker.js";
 import { confirmAction, openDialog } from "./dialog.js";
 import { toast } from "./toast.js";
@@ -290,5 +291,15 @@ describe("forms check each field while it is filled in", () => {
 
     type(level, "JHS");
     expect(dialog.textContent).not.toContain("Strand is required");
+  });
+});
+
+describe("missingStep (setup in order, Dec 3, 2026)", () => {
+  it("names the first earlier step with no records", () => {
+    expect(missingStep({ teachers: 0, subjects: 3 }, "sections")?.label).toBe("Teachers");
+    expect(missingStep({ teachers: 2, subjects: 0 }, "sections")?.label).toBe("Subjects");
+    expect(missingStep({ teachers: 2, subjects: 3, sections: 0 }, "buildings")?.label).toBe("Sections");
+    expect(missingStep({ teachers: 2, subjects: 3, sections: 1 }, "buildings")).toBeNull();
+    expect(missingStep({}, "teachers")).toBeNull();
   });
 });

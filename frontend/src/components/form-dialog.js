@@ -22,6 +22,7 @@ import { toast } from "./toast.js";
  * @property {any} [value]
  * @property {boolean} [required]
  * @property {(values: Record<string, any>) => boolean} [requiredWhen]  required only in some cases (like a Senior High section's track)
+ * @property {(values: Record<string, any>) => boolean} [shownWhen]  shown only in some cases (like a track for Senior High sections only); hidden, it is not checked
  * @property {string} [help]
  * @property {{ value: string | number, label: string, hint?: string, disabled?: boolean }[]} [options]  for select and multi
  * @property {number} [min]
@@ -297,6 +298,7 @@ export function openFormDialog({
     const values = {};
     for (const item of built) values[item.spec.name] = item.read();
     for (const item of built) if (item.spec.optionsFor && item.spec.name !== changed) item.setOptions(item.spec.optionsFor(values));
+    for (const item of built) if (item.spec.shownWhen) item.element.hidden = !item.spec.shownWhen(values);
   };
   for (const spec of fields) {
     const item = {
@@ -336,6 +338,10 @@ export function openFormDialog({
     let firstBad = null;
     for (const item of built) {
       const value = values[item.spec.name];
+      if (item.spec.shownWhen && !item.spec.shownWhen(values)) {
+        item.setError(null);
+        continue;
+      }
       const isEmpty =
         value === null ||
         value === "" ||

@@ -20,6 +20,8 @@ import { SHIFT_LABELS } from "@/lib/shifts.js";
 import { openCopyDialog } from "./copy-dialog.js";
 import { plotterSteps } from "./steps.js";
 
+/** Sections a classroom holds at most (Dec 3, 2026), as in config/school.php `room_sections`. */
+const ROOM_SECTIONS = 2;
 const SEARCH = "pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground";
 
 /** @type {import("@/router.js").RenderPage} */
@@ -116,7 +118,7 @@ export async function render(container) {
         h("div", { role: "tablist", "aria-label": "Building", class: "flex gap-1 overflow-x-auto rounded-xl bg-surface-muted p-1" }, buildings.map((item) => h("button", { type: "button", role: "tab", "aria-selected": String(item.id === building.id), class: `btn shrink-0 px-6 ${item.id === building.id ? "bg-surface shadow-sm" : "text-muted-foreground"}`, onclick: () => { ui.building = item.id; draw(); } }, item.name))),
         h("div", { class: "relative lg:w-80" }, h("span", { class: SEARCH }, icon("search")), searchInput),
       ),
-      h("p", { class: "text-sm text-muted-foreground" }, "Put each section in its classroom. Its classes are held there."),
+      h("p", { class: "text-sm text-muted-foreground" }, "Put each section in its classroom. Its classes are held there. Laboratories are chosen per class in step 2."),
       rooms.length === 0
         ? words
           ? noMatches({ noun: "room", search: ui.search, onClear: () => { ui.search = ""; searchInput.value = ""; draw(); } })
@@ -129,8 +131,11 @@ export async function render(container) {
                 "li",
                 { class: "card flex flex-wrap items-center gap-4 p-5 transition hover:shadow-md" },
                 h("div", { class: "w-24 shrink-0" }, h("p", { class: "text-xl font-bold text-brand" }, room.room_number), h("p", { class: "text-small text-muted-foreground" }, building.name)),
-                h("div", { class: "min-w-0 flex-1 space-y-1" }, h("p", { class: "text-small text-muted-foreground" }, "Sections"), room.sections.length ? h("div", { class: "flex flex-wrap gap-2" }, room.sections.map(chip)) : h("p", { class: "text-sm text-muted-foreground" }, "None yet")),
-                h("a", { href: `/plotter/rooms/${room.id}`, class: "btn btn-outline shrink-0", "aria-label": `Add sections to room ${room.room_number}` }, icon("plus"), "Section"),
+                h("div", { class: "min-w-0 flex-1 space-y-1" }, h("p", { class: "text-small text-muted-foreground" }, room.is_lab ? `${room.room_name ?? "Laboratory"} · used by` : "Sections"), room.sections.length ? h("div", { class: "flex flex-wrap gap-2" }, room.sections.map(chip)) : h("p", { class: "text-sm text-muted-foreground" }, room.is_lab ? "No classes here yet" : "None yet")),
+                // A laboratory is no section's classroom (Dec 4, 2026): it is chosen for a class in step 2.
+                room.is_lab
+                  ? h("span", { class: "badge shrink-0 bg-sky-100 text-sky-900 dark:bg-sky-900 dark:text-sky-100", title: "Choose it for a class in step 2 (Add Schedule, Room)" }, "Laboratory · chosen per class")
+                  : h("a", { href: `/plotter/rooms/${room.id}`, class: "btn btn-outline shrink-0", "aria-label": `Add sections to room ${room.room_number}` }, icon("plus"), "Section"),
               ),
             ),
           ),
@@ -162,12 +167,31 @@ export async function renderRoom(container, { params, navigate }) {
     const [buildings, sections] = await Promise.all([getRecords("/buildings"), getRecords(`/school-years/${term.school_year.id}/sections`)]);
     const building = buildings.find((/** @type {any} */ item) => item.rooms.some((/** @type {any} */ room) => room.id === roomId));
     const room = building?.rooms.find((/** @type {any} */ item) => item.id === roomId);
+    if (room?.is_lab) {
+      replace(container, h("div", { class: "p-4 sm:p-6" }, emptyState({ title: `Room ${room.room_number} is a laboratory`, text: "Laboratories are no section's classroom. Choose this room for a class in step 2: Add Schedule, then Room.", action: h("a", { href: "/plotter", class: "btn btn-outline" }, "Back to the rooms") })));
+      return;
+    }
     if (!building || !room) {
       replace(container, h("div", { class: "p-4 sm:p-6" }, emptyState({ title: "Room not found", text: "It may have been deleted.", action: h("a", { href: "/plotter", class: "btn btn-outline" }, "Back to the rooms") })));
       return;
     }
-    // Sections of the room's department (a shared building takes both).
+    // Sections of the room's department (a shared building takes both). One in another room stays listed
+    // but cannot be ticked: a section is in one room only (Dec 3, 2026).
     const fits = sections.filter((/** @type {any} */ section) => !building.department || section.level === building.department);
+    /**
+     * Why a section cannot be ticked too (Dec 3, 2026): at most 2 a room, one AM and one PM section in
+     * Junior High, one Grade 11 and one Grade 12 section in Senior High (the server says the same).
+     * @param {any} section
+     */
+    const blockedReason = (section) => {
+      if (chosen.has(section.id)) return null;
+      if (section.home_room_id && section.home_room_id !== roomId) return `Already in ${section.home_room ?? "another room"}. Take it out of that room first.`;
+      const others = fits.filter((/** @type {any} */ other) => chosen.has(other.id) && (!other.home_room_id || other.home_room_id === roomId));
+      if (others.length >= ROOM_SECTIONS) return `Room ${room.room_number} already has ${ROOM_SECTIONS} sections, the most a room holds.`;
+      const same = others.find((/** @type {any} */ other) => (section.level === "SHS" ? other.grade === section.grade : other.shift === section.shift));
+      if (!same) return null;
+      return section.level === "SHS" ? `Room ${room.room_number} already has a Grade ${section.grade} section (${same.name}). A room holds one Grade 11 and one Grade 12 section.` : `Room ${room.room_number} already has a ${SHIFT_LABELS[/** @type {keyof typeof SHIFT_LABELS} */ (section.shift)] ?? section.shift} section (${same.name}). A room holds one AM Session and one PM Session section.`;
+    };
     const inRoom = new Set(fits.filter((/** @type {any} */ section) => section.home_room_id === roomId).map((/** @type {any} */ section) => section.id));
     const chosen = new Set(inRoom);
     const ui = { search: "", grade: "" };
@@ -189,8 +213,8 @@ export async function renderRoom(container, { params, navigate }) {
               { class: "divide-y" },
               shown.map((/** @type {any} */ section) => {
                 const id = `room-section-${section.id}`;
-                const elsewhere = section.home_room_id && section.home_room_id !== roomId ? section.home_room : null;
-                const box = /** @type {HTMLInputElement} */ (h("input", { id, type: "checkbox", class: "size-5 shrink-0 accent-[var(--brand)]", checked: chosen.has(section.id), onchange: () => { if (box.checked) chosen.add(section.id); else chosen.delete(section.id); drawList(); } }));
+                const reason = blockedReason(section);
+                const box = /** @type {HTMLInputElement} */ (h("input", { id, type: "checkbox", class: "size-5 shrink-0 accent-[var(--brand)]", checked: chosen.has(section.id), disabled: !!reason, onchange: () => { if (box.checked) chosen.add(section.id); else chosen.delete(section.id); drawList(); } }));
                 return h(
                   "li",
                   { class: "flex min-h-16 flex-wrap items-center gap-4 px-2 py-3" },
@@ -200,7 +224,7 @@ export async function renderRoom(container, { params, navigate }) {
                     { htmlFor: id, class: "min-w-0 flex-1 cursor-pointer" },
                     h("span", { class: "flex flex-wrap items-center gap-2" }, h("span", { class: "font-semibold" }, section.name), h("span", { class: "badge bg-brand text-white" }, `Grade ${section.grade}`)),
                     h("span", { class: "block text-small text-muted-foreground" }, [section.track, section.strand, section.adviser ? `Adviser: ${section.adviser}` : null].filter(Boolean).join(" · ") || "No adviser yet"),
-                    elsewhere ? h("span", { class: "block text-small text-warning" }, `Now in ${elsewhere}; ticking it moves it here.`) : null,
+                    reason ? h("span", { class: "block text-small text-warning" }, reason) : null,
                   ),
                   h("span", { class: "flex items-center gap-2 text-sm" }, h("span", { class: "size-2 rounded-full bg-success", "aria-hidden": "true" }), SHIFT_LABELS[/** @type {keyof typeof SHIFT_LABELS} */ (section.shift)] ?? section.shift),
                 );
@@ -210,7 +234,8 @@ export async function renderRoom(container, { params, navigate }) {
     };
 
     save.onclick = async () => {
-      const changed = fits.filter((/** @type {any} */ section) => chosen.has(section.id) !== inRoom.has(section.id));
+      // Sections taken out first, so the room has space for the ones put in.
+      const changed = fits.filter((/** @type {any} */ section) => chosen.has(section.id) !== inRoom.has(section.id)).sort((/** @type {any} */ a, /** @type {any} */ b) => Number(chosen.has(a.id)) - Number(chosen.has(b.id)));
       if (changed.length === 0) {
         navigate("/plotter");
         return;
