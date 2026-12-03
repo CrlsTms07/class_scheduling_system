@@ -37,9 +37,16 @@ class PeriodService
             throw ValidationException::withMessages(['end_time' => 'The end time ('.ScheduleFormat::time($end).') must be after the start time ('.ScheduleFormat::time($start).').']);
         }
 
-        // Inside the hours of the section's shift (Junior High, Nov 22, 2026).
+        // Inside the hours of the section's shift (Junior High, Nov 22, 2026), or, for an asynchronous class of a
+        // grade with its own asynchronous hours, inside those (Grade 12: 6:00 AM to 12:00 noon, Dec 3, 2026).
         $section->loadMissing('gradeLevel');
-        $problem = \App\Support\ShiftHours::problem($section->gradeLevel->level, (string) $section->shift, $start, $end);
+        $asyncHours = $isAsync ? config('school.async_hours.'.$section->gradeLevel->grade) : null;
+        if ($asyncHours) {
+            if ($start < $asyncHours['from'] || $end > $asyncHours['to']) {
+                throw ValidationException::withMessages([$end > $asyncHours['to'] ? 'end_time' : 'start_time' => "Grade {$section->gradeLevel->grade}'s asynchronous session is in the morning, from ".ScheduleFormat::time($asyncHours['from']).' up to '.ScheduleFormat::time($asyncHours['to']).' noon. '.ScheduleFormat::time($start).' – '.ScheduleFormat::time($end).' is outside it.']);
+            }
+        }
+        $problem = $asyncHours ? null : \App\Support\ShiftHours::problem($section->gradeLevel->level, (string) $section->shift, $start, $end);
         if ($problem !== null) {
             throw ValidationException::withMessages([str_contains($problem, 'start at') ? 'start_time' : 'end_time' => $problem]);
         }

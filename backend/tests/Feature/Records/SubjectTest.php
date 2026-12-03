@@ -166,12 +166,17 @@ describe('Senior High', function () {
             ->assertJsonPath('data.0.subject_type', 'elective');
     });
 
-    it('allows the same name in another term or track', function () {
+    it('refuses the same name twice in one grade level, even in another term or track (Dec 3, 2026)', function () {
         $body = subjectBody(['grade_level_id' => subjectGrade(11), 'name' => 'Filipino', 'term_no' => 1]);
 
         $this->postJson("/api/school-years/{$this->yearId}/subjects", $body)->assertCreated();
-        $this->postJson("/api/school-years/{$this->yearId}/subjects", [...$body, 'term_no' => 2])->assertCreated();
-        $this->postJson("/api/school-years/{$this->yearId}/subjects", [...$body, 'track_id' => $this->trackId])->assertCreated();
+        $this->postJson("/api/school-years/{$this->yearId}/subjects", [...$body, 'term_no' => 2])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['name' => 'Filipino is already a Grade 11 subject this school year.']);
+        $this->postJson("/api/school-years/{$this->yearId}/subjects", [...$body, 'name' => 'filipino ', 'track_id' => $this->trackId])->assertUnprocessable();
+        // Grade 12 may have its own.
+        auth()->user()->gradeLevels()->syncWithoutDetaching([subjectGrade(12)]);
+        $this->postJson("/api/school-years/{$this->yearId}/subjects", [...$body, 'grade_level_id' => subjectGrade(12)])->assertCreated();
     });
 
     it('refuses a term the school year does not have', function () {
@@ -291,52 +296,41 @@ it('lets a scheduler add a track for their subjects', function () {
     $this->postJson('/api/tracks', ['name' => 'TechPro'])->assertCreated();
 });
 
-describe('name only (beneficiary review, Nov 21, 2026)', function () {
-    it('adds a subject with no grade and no minutes, for every grade', function () {
+describe('grade level and description (Dec 3, 2026)', function () {
+    it('needs the grade level of every subject, and takes its department from it', function () {
         $body = subjectBody(['name' => 'Filipino']);
-        unset($body['grade_level_id'], $body['minutes_per_week']);
+        unset($body['grade_level_id']);
+        $this->postJson("/api/school-years/{$this->yearId}/subjects", $body)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['grade_level_id' => 'Choose the grade level of this subject']);
 
-        $id = $this->postJson("/api/school-years/{$this->yearId}/subjects", $body)->assertCreated()->json('data.id');
-
-        $subject = DB::table('subjects')->find($id);
-        expect($subject->grade_level_id)->toBeNull()
-            ->and($subject->minutes_per_week)->toBeNull();
-
-        // It is a Junior High subject (the Chairperson's level): the Master Teacher neither sees
-        // nor changes it (Nov 21, 2026), but may have a Senior High "Filipino" of their own.
-        expect($subject->level)->toBe('JHS');
         $master = User::factory()->create()->assignRole('master_teacher');
         $master->gradeLevels()->sync([subjectGrade(11)]);
         $this->actingAs($master);
-        expect(collect($this->getJson("/api/school-years/{$this->yearId}/subjects")->json('data'))->pluck('name'))->not->toContain('Filipino');
-        $this->putJson("/api/subjects/{$id}", [...$body, 'code' => 'FIL'])->assertForbidden();
-        $this->postJson("/api/school-years/{$this->yearId}/subjects", $body)->assertCreated();
-        expect(DB::table('subjects')->where('name', 'Filipino')->pluck('level')->sort()->values()->all())->toBe(['JHS', 'SHS']);
+        $id = $this->postJson("/api/school-years/{$this->yearId}/subjects", subjectBody(['name' => 'Filipino', 'level' => 'JHS', 'grade_level_id' => subjectGrade(11)]))->assertCreated()->json('data.id');
+        expect(DB::table('subjects')->where('id', $id)->value('level'))->toBe('SHS');
     });
 
-    it('refuses the same name twice in any letter case', function () {
-        $body = subjectBody(['name' => 'Filipino']);
-        unset($body['grade_level_id'], $body['minutes_per_week']);
-        $this->postJson("/api/school-years/{$this->yearId}/subjects", $body)->assertCreated();
+    it('takes an optional description instead of a code', function () {
+        $id = $this->postJson("/api/school-years/{$this->yearId}/subjects", subjectBody(['code' => null]))->assertCreated()->json('data.id');
+        $this->putJson("/api/subjects/{$id}", subjectBody(['code' => 'Effective Communication for Grade 7 learners, core']))->assertOk();
+        expect(DB::table('subjects')->where('id', $id)->value('code'))->toBe('Effective Communication for Grade 7 learners, core');
+    });
 
-        $this->postJson("/api/school-years/{$this->yearId}/subjects", [...$body, 'name' => 'FILIPINO'])
+    it('counts an older subject with no grade as one of each grade of its department', function () {
+        DB::table('subjects')->insert(['school_year_id' => $this->yearId, 'level' => 'JHS', 'name' => 'Filipino']);
+        $this->postJson("/api/school-years/{$this->yearId}/subjects", subjectBody(['name' => 'FILIPINO']))
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['name' => 'This subject is already in the list']);
+            ->assertJsonValidationErrors(['name' => 'already a Grade 7 subject']);
     });
 
-    it('keeps an older subject\'s grade when it is saved without one', function () {
-        $id = insertSubject($this, ['name' => 'Math 7']);
-        $body = subjectBody(['name' => 'Math 7', 'code' => 'M7']);
-        unset($body['grade_level_id'], $body['minutes_per_week']);
+    it('gives an older subject with no grade the grade of the sections it is loaded to', function () {
+        $id = DB::table('subjects')->insertGetId(['school_year_id' => $this->yearId, 'level' => 'JHS', 'name' => 'Filipino']);
+        $section = DB::table('sections')->insertGetId(['school_year_id' => $this->yearId, 'grade_level_id' => subjectGrade(7), 'name' => 'Rizal']);
+        DB::table('section_subjects')->insert(['term_id' => DB::table('school_terms')->value('id'), 'section_id' => $section, 'subject_id' => $id]);
 
-        $this->putJson("/api/subjects/{$id}", $body)->assertOk();
-
+        $this->putJson("/api/subjects/{$id}", subjectBody(['name' => 'Filipino', 'grade_level_id' => subjectGrade(8)]))->assertUnprocessable();
+        $this->putJson("/api/subjects/{$id}", subjectBody(['name' => 'Filipino', 'grade_level_id' => subjectGrade(7)]))->assertOk();
         expect(DB::table('subjects')->where('id', $id)->value('grade_level_id'))->toBe(subjectGrade(7));
     });
-});
-
-it('needs the code of every subject (Nov 25, 2026)', function () {
-    $this->postJson("/api/school-years/{$this->yearId}/subjects", subjectBody(['code' => null]))
-        ->assertUnprocessable()
-        ->assertJsonValidationErrors(['code' => 'Type the code of this subject, like MATH7 or GEN-MATH.']);
 });

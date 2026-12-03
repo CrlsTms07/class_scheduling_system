@@ -115,8 +115,11 @@ class SubjectService
         return DB::transaction(function () use ($subject, $data, $user) {
             if ($this->hasLoading($subject)) {
                 foreach (self::FIXED_ONCE_LOADED as $field) {
-                    // Only what the form sends is compared: the grade is no longer on the form.
-                if (array_key_exists($field, $data) && (string) ($data[$field] ?? '') !== (string) ($subject->{$field} ?? '')) {
+                    // An older subject with no grade may get the grade of the sections it is loaded to (Dec 3, 2026).
+                    if ($field === 'grade_level_id' && $subject->grade_level_id === null && $this->onlyLoadedTo($subject, (int) ($data[$field] ?? 0))) {
+                        continue;
+                    }
+                    if (array_key_exists($field, $data) && (string) ($data[$field] ?? '') !== (string) ($subject->{$field} ?? '')) {
                         throw ValidationException::withMessages([
                             $field => 'This cannot change, because this subject already has teacher loading.',
                         ]);
@@ -167,6 +170,16 @@ class SubjectService
 
             $this->audit->log($user, 'delete', 'subjects', $subject->id, $before);
         });
+    }
+
+    /** Every section the subject is loaded to is of this grade level. */
+    private function onlyLoadedTo(Subject $subject, int $gradeLevelId): bool
+    {
+        return ! DB::table('section_subjects')
+            ->join('sections', 'sections.id', '=', 'section_subjects.section_id')
+            ->where('section_subjects.subject_id', $subject->id)
+            ->where('sections.grade_level_id', '<>', $gradeLevelId)
+            ->exists();
     }
 
     private function hasLoading(Subject $subject): bool

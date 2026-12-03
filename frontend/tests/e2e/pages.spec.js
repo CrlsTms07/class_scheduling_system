@@ -84,10 +84,11 @@ test("adds a building with a room, a subject, a section and a teacher, then its 
   await page.getByRole("button", { name: "Add subject" }).first().click();
   // Name only, checked while typing; the Senior High details are the Admin's.
   await fill(page, "Subject Name", "Robotics E2E");
-  // Every subject has a code (Nov 25, 2026); no track here (tracks are for sections).
-  await fill(page, "Code", "ROBO-E2E");
+  // An optional description instead of a code, and its grade level (Dec 3, 2026); no track here.
+  await fill(page, "Description", "Robotics for Grade 8");
   await expect(page.getByRole("dialog").getByRole("button", { name: /^Track/ })).toHaveCount(0);
-  if (await page.getByRole("dialog").getByRole("button", { name: /^Department/ }).count()) await choose(page, "Department", "Junior High");
+  await choose(page, "Grade Level", "Grade 8");
+  await expect(page.getByRole("dialog").getByRole("button", { name: /^Offered for/ })).toBeVisible();
   // Name only: no grade and no minutes (beneficiary review, Nov 21, 2026).
   await expect(page.getByRole("dialog").getByRole("spinbutton", { name: /^Minutes per week/ })).toHaveCount(0);
   await page.getByRole("dialog").getByRole("button", { name: "Add subject" }).click();

@@ -153,7 +153,8 @@ class SaveSectionRequest extends FormRequest
             $validator->errors()->add('track_id', 'Choose the track of this Senior High section.');
         }
 
-        if ($level === 'SHS' && blank(trim((string) $this->input('strand')))) {
+        $hasStrands = (int) substr((string) \App\Models\SchoolYear::find($this->yearId())?->name, 0, 4) <= (int) config('school.strands_until');
+        if ($level === 'SHS' && $hasStrands && blank(trim((string) $this->input('strand')))) {
             $validator->errors()->add('strand', 'Type the strand of this Senior High section.');
         }
     }

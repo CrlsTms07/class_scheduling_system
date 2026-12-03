@@ -37,6 +37,7 @@ class ScheduleService
     {
         $this->rejectUnlessEditable($termId, $section);
         [$start, $end] = $this->placeIn($slot, $loading, $section, $homeroomHour);
+        $this->onceAWeekHomeroom($termId, $section, $loading, $days, $start, $end);
         $this->stopOnConflict($termId, $section, $slot, $loading->teacher_id, $roomId, $days, $loading->subject_id, $end, $start);
 
         try {
@@ -336,6 +337,43 @@ class ScheduleService
         }
 
         return Carbon::parse($slot->start_time)->addMinutes($limit)->format('H:i:s');
+    }
+
+    /**
+     * Senior High HGP (Dec 3, 2026): once a week, on any day and time, and exactly 60 minutes. A second HGP, or
+     * a time of another length, is refused with what to do. (A longer period gives HGP its first 60 minutes.)
+     *
+     * @param  array<int, int>  $days
+     */
+    private function onceAWeekHomeroom(int $termId, Section $section, SectionSubject $loading, array $days, string $start, string $end): void
+    {
+        $loading->loadMissing('subject');
+        if ($section->gradeLevel->level !== 'SHS' || ! $loading->subject?->isHomeroom()) {
+            return;
+        }
+        $limit = Curriculum::homeroomMinutes('SHS');
+        if (count($days) > 1) {
+            throw ValidationException::withMessages(['days' => 'Senior High HGP is once a week: choose one day only.']);
+        }
+        $from = config('school.homeroom_from.'.$section->gradeLevel->grade);
+        if ($from && substr($start, 0, 5) < $from) {
+            throw ValidationException::withMessages(['days' => "Grade {$section->gradeLevel->grade} HGP is not in the morning: choose a time from ".ScheduleFormat::time($from).' on.']);
+        }
+        if (ScheduleFormat::minutesBetween($start, $end) !== $limit) {
+            throw ValidationException::withMessages(['days' => "Senior High HGP takes exactly {$limit} minutes a week. Choose a {$limit}-minute time, like 7:00 AM – 8:00 AM."]);
+        }
+        $other = ScheduleEntry::where('term_id', $termId)
+            ->where('section_id', $section->id)
+            ->where('status', '<>', 'rejected')
+            ->whereHas('sectionSubject.subject', fn ($query) => $query->whereRaw("name ~* 'home\\s*room|\\mhgp\\M'"))
+            // The class it replaces (the same day and time) does not count.
+            ->where(fn ($query) => $query->whereNotIn('day_of_week', $days)->orWhere('start_time', '<>', $start))
+            ->orderBy('day_of_week')
+            ->first();
+        if ($other) {
+            $when = ScheduleFormat::dayName($other->day_of_week).', '.ScheduleFormat::time($other->start_time).' – '.ScheduleFormat::time($other->end_time);
+            throw ValidationException::withMessages(['days' => "This section already has HGP on {$when}. Senior High HGP is once a week: edit or delete that one first."]);
+        }
     }
 
     private function stopOnConflict(int $termId, Section $section, TimeSlot $slot, ?int $teacherId, ?int $roomId, array $days, ?int $subjectId = null, ?string $end = null, ?string $start = null): void

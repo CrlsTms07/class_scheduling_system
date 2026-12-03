@@ -132,7 +132,9 @@ CREATE TABLE rooms (
     room_name    VARCHAR(80),
     capacity     SMALLINT,
     is_active    BOOLEAN NOT NULL DEFAULT true,
-    in_charge    VARCHAR(100),                -- the teacher or staff in charge of the room
+    in_charge    VARCHAR(100),                -- typed before Dec 3, 2026; kept until teachers are chosen
+    in_charge_id   BIGINT REFERENCES teachers(id) ON DELETE SET NULL,  -- chosen in charge (Dec 3, 2026);
+    in_charge_2_id BIGINT REFERENCES teachers(id) ON DELETE SET NULL,  -- none: the advisers of its sections
     UNIQUE (building_id, room_number)
 );
 
@@ -206,7 +208,7 @@ CREATE TABLE subjects (                    -- curriculum is per school year (can
     grade_level_id    SMALLINT REFERENCES grade_levels(id) ON DELETE RESTRICT,     -- NULL = every grade (Nov 21, 2026)
     track_id          INT REFERENCES tracks(id) ON DELETE RESTRICT,  -- NULL = all tracks / JHS
     term_no           SMALLINT,                                      -- NULL = whole year (JHS)
-    code              VARCHAR(20),
+    code              VARCHAR(100),                                   -- shown as "Description" (Dec 3, 2026), like "Core 11"
     name              VARCHAR(100) NOT NULL,
     subject_type      subject_type NOT NULL DEFAULT 'core',
     learning_mode     VARCHAR(5) NOT NULL DEFAULT 'F2F' CHECK (learning_mode IN ('F2F', 'ASYNC', 'BOTH')),  -- Nov 30, 2026
@@ -214,8 +216,11 @@ CREATE TABLE subjects (                    -- curriculum is per school year (can
     is_priority       BOOLEAN NOT NULL DEFAULT false,                  -- PE, Homeroom
     is_active         BOOLEAN NOT NULL DEFAULT true
 );
+-- A name once per grade level of a school year, whatever its term or track (Dec 3, 2026).
 CREATE UNIQUE INDEX subjects_unique ON subjects
-    (school_year_id, COALESCE(grade_level_id, 0), COALESCE(track_id, 0), COALESCE(term_no, 0), name);
+    (school_year_id, level, COALESCE(grade_level_id, 0), LOWER(TRIM(name))) WHERE level IS NOT NULL;
+CREATE UNIQUE INDEX subjects_unique_no_level ON subjects
+    (school_year_id, COALESCE(grade_level_id, 0), LOWER(TRIM(name))) WHERE level IS NULL;
 
 -- Activities (Flag Ceremony, Catch-up Friday...): they take a period but have no
 -- teacher, room or required minutes. Recess and lunch stay as breaks in time_slots.

@@ -12,6 +12,8 @@ import { errorMessage } from "@/api/client.js";
 import { changeRecord, getRecords } from "@/api/records.js";
 import { watch } from "@/state/cache.js";
 import { session } from "@/state/session.js";
+import { termState } from "@/state/term.js";
+import { setupGate } from "@/components/setup-gate.js";
 
 /** @type {import("@/router.js").RenderPage} */
 export async function render(container) {
@@ -23,6 +25,7 @@ export async function render(container) {
   let known = [];
   const sameName = (/** @type {string} */ a, /** @type {string} */ b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
+  const gate = await setupGate("buildings");
   const buildingForm = (/** @type {any} */ building = null) =>
     openFormDialog({
       title: building ? `Edit ${building.name}` : "Add a building",
@@ -39,31 +42,40 @@ export async function render(container) {
       remove: building ? { label: "Delete this building", message: `This deletes ${building.name}. Its rooms must be deleted first.`, run: async () => { await changeRecord(`/buildings/${building.id}`, "DELETE"); return `${building.name} was deleted.`; } } : undefined,
     });
 
-  const roomForm = (/** @type {any} */ building, /** @type {any} */ room = null) =>
-    openFormDialog({
+  const roomForm = async (/** @type {any} */ building, /** @type {any} */ room = null) => {
+    // In charge from the teachers list (Dec 3, 2026); empty means the advisers of the room's sections.
+    const teachers = termState.term ? await getRecords(`/terms/${termState.term.id}/teachers`) : [];
+    const teacherOptions = teachers.map((/** @type {any} */ teacher) => ({ value: teacher.id, label: teacher.printed_name ?? `${teacher.first_name} ${teacher.last_name}` }));
+    const twoInCharge = building.department !== "JHS";
+    return openFormDialog({
       title: room ? `Edit room ${room.room_number}` : `Add a room to ${building.name}`,
       fields: [
         { name: "room_number", label: "Room number", required: true, value: room?.room_number, check: (value) => ((building.rooms ?? []).some((/** @type {any} */ other) => other.id !== room?.id && sameName(String(other.room_number), String(value))) ? `${building.name} already has room ${String(value).trim()}.` : null) },
         { name: "room_name", label: "Room Name", value: room?.room_name, help: "Like Computer Laboratory, Science Laboratory, Culinary Room." },
         { name: "capacity", label: "Capacity", type: "number", min: 1, max: 200, value: room?.capacity, help: "How many students fit" },
-        { name: "in_charge", label: "In charge", value: room?.in_charge, help: "Who looks after the room" },
+        { name: "in_charge_id", label: "In charge", type: /** @type {const} */ ("select"), value: room?.in_charge_id ?? "", options: teacherOptions, help: `Leave it empty to use the ${twoInCharge ? "advisers" : "adviser"} of the room's ${twoInCharge ? "sections" : "section"}${room?.in_charge && !room.in_charge_id ? ` (now: ${room.in_charge})` : ""}. For a lab, choose its lab manager.` },
+        ...(twoInCharge ? [{ name: "in_charge_2_id", label: "Second in charge", type: /** @type {const} */ ("select"), value: room?.in_charge_2_id ?? "", options: teacherOptions, help: "In Senior High, like the adviser of the Grade 12 section in the room.", check: (/** @type {any} */ value, /** @type {any} */ values) => (value && String(value) === String(values.in_charge_id) ? "Choose two different teachers." : null) }] : []),
+        { name: "is_lab", label: "Laboratory or special room", type: "checkbox", value: room?.is_lab ?? false, help: "Like a Computer Laboratory or Culinary Room: no section's classroom; sections go there for some classes, chosen in step 2 of the Schedule Plotter." },
         { name: "is_active", label: "In use", type: "checkbox", value: room ? room.is_active : true, help: "Rooms not in use are not offered on schedules." },
       ],
       submitLabel: room ? "Save changes" : "Add room",
       onSubmit: async (values) => {
-        const body = { ...values, room_name: values.room_name || null, in_charge: values.in_charge || null };
+        const id = (/** @type {any} */ value) => (value === "" || value === null || value === undefined ? null : Number(value));
+        const body = { ...values, room_name: values.room_name || null, in_charge_id: id(values.in_charge_id), in_charge_2_id: twoInCharge ? id(values.in_charge_2_id) : null };
         await changeRecord(room ? `/rooms/${room.id}` : `/buildings/${building.id}/rooms`, room ? "PUT" : "POST", body);
         return `Room ${values.room_number} was ${room ? "saved" : "added"}.`;
       },
       remove: room ? { label: "Delete this room", message: `This deletes room ${room.room_number} of ${building.name}.`, blockedReason: room.cannot_delete_reason, run: async () => { await changeRecord(`/rooms/${room.id}`, "DELETE"); return `Room ${room.room_number} was deleted.`; } } : undefined,
     });
+  };
 
   replace(
     container,
     h(
       "div",
       { class: "space-y-5 p-4 sm:p-6" },
-      pageHeader({ icon: "building", title: "Rooms & Buildings", description: "The buildings and rooms classes are held in.", crumbs: [{ label: "Home", to: "/dashboard" }, { label: "Rooms & Buildings" }], actions: h("button", { type: "button", class: "btn btn-primary", onclick: () => buildingForm() }, icon("plus"), "Add building") }),
+      pageHeader({ icon: "building", title: "Rooms & Buildings", description: "The buildings and rooms classes are held in.", crumbs: [{ label: "Home", to: "/dashboard" }, { label: "Rooms & Buildings" }], actions: h("button", { type: "button", class: "btn btn-primary", disabled: !gate.ready, onclick: () => buildingForm() }, icon("plus"), "Add building") }),
+      gate.notice,
       content,
     ),
   );
@@ -98,7 +110,7 @@ export async function render(container) {
         all.length > 0 && buildings.length === 0
           ? h("p", { class: "card p-4 text-sm text-muted-foreground" }, ui.search ? `Nothing matches "${ui.search}".` : "No building of this department yet.")
           : buildings.length === 0
-          ? emptyState({ title: "No buildings yet", text: "Add your first building, then its rooms.", action: h("button", { type: "button", class: "btn btn-primary", onclick: () => buildingForm() }, icon("plus"), "Add building") })
+          ? emptyState({ title: "No buildings yet", text: "Add your first building, then its rooms.", action: h("button", { type: "button", class: "btn btn-primary", disabled: !gate.ready, onclick: () => buildingForm() }, icon("plus"), "Add building") })
           : buildings.map((/** @type {any} */ building) => {
               const canEdit = building.can_edit !== false;
               return h(

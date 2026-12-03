@@ -120,12 +120,33 @@ describe('the weekly minutes of a Senior High subject', function () {
         return collect($data['flags'])->firstWhere('type', 'shs_blocks');
     }
 
-    it('flags a subject with 1 block of 2 and no asynchronous session, saying what is missing', function () {
+    it('no longer counts blocks: a subject twice on one day is the conflict (Dec 4, 2026)', function () {
         placeBlock($this, $this->blockA, 1);
+        expect(blockFlag($this))->toBeNull();
 
-        $flag = blockFlag($this);
-        expect($flag['severity'])->toBe('amber')
-            ->and($flag['message'])->toBe('General Mathematics Block: 1 of 2 face-to-face blocks, no asynchronous session yet. To fix: add 1 more face-to-face block in step 2 (Add Schedule, Session), then add it once as an asynchronous class in step 2 (Add Schedule, Asynchronous).');
+        $later = DB::table('time_slots')->insertGetId(['day_pattern_id' => DB::table('time_slots')->where('id', $this->blockA)->value('day_pattern_id'), 'period_no' => 9, 'start_time' => '10:20', 'end_time' => '12:20']);
+        placeBlock($this, $later, 1);
+        $flag = collect($this->getJson("/api/terms/{$this->term->id}/sections/{$this->section->id}/plotter")->json('data.flags'))->firstWhere('type', 'subject_twice_a_day');
+        expect($flag['severity'])->toBe('red')
+            ->and($flag['blocking'])->toBeTrue()
+            ->and($flag['message'])->toBe('General Mathematics Block is face to face on Monday 2 times (6:00 AM – 8:00 AM and 10:20 AM – 12:20 PM).');
+
+        // One face-to-face and one asynchronous class on the same day are fine.
+        DB::table('schedule_entries')->where('start_time', '10:20')->delete();
+        placeBlock($this, $this->async, 1);
+        expect(collect($this->getJson("/api/terms/{$this->term->id}/sections/{$this->section->id}/plotter")->json('data.flags'))->where('type', 'subject_twice_a_day')->all())->toBe([]);
+    });
+
+    it('needs every priority subject on the schedule (Dec 4, 2026)', function () {
+        $pe = DB::table('subjects')->insertGetId(['school_year_id' => $this->yearId, 'level' => 'SHS', 'grade_level_id' => $this->grade11, 'name' => 'Physical Education 11', 'is_priority' => true]);
+        $flags = fn () => collect($this->getJson("/api/terms/{$this->term->id}/sections/{$this->section->id}/plotter")->json('data.flags'))->where('type', 'priority_missing')->values();
+        expect($flags()[0]['message'])->toBe('Physical Education 11 is a priority subject and is not on the schedule yet.')
+            ->and($flags()[0]['blocking'])->toBeTrue();
+
+        $teacher = DB::table('teachers')->insertGetId(['first_name' => 'Pia', 'last_name' => 'Coach']);
+        $loading = SectionSubject::create(['term_id' => $this->term->id, 'section_id' => $this->section->id, 'subject_id' => $pe, 'teacher_id' => $teacher]);
+        $this->putJson("/api/terms/{$this->term->id}/sections/{$this->section->id}/slots/{$this->blockA}", ['section_subject_id' => $loading->id, 'room_id' => $this->room, 'days' => [2]])->assertOk();
+        expect($flags()->all())->toBe([]);
     });
 
     it('is satisfied by 2 blocks on 2 days and the asynchronous session, and shows them apart', function () {
@@ -217,8 +238,9 @@ describe('the weekly minutes of a Senior High subject', function () {
             $place($social, $slotId, $day);
         }
 
+        // Blocks are no longer counted (Dec 4, 2026): no flag for any of them.
         $flags = collect($this->getJson("/api/terms/{$this->term->id}/sections/{$this->section->id}/plotter")->json('data.flags'))->where('type', 'shs_blocks');
-        expect($flags->pluck('section_subject_id')->all())->toBe([$this->loading->id]);
+        expect($flags->all())->toBe([]);
     });
 });
 

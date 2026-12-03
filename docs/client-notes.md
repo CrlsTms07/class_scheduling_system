@@ -615,3 +615,61 @@ most. These replace the earlier Nov 21 notes (master-data import and Setup Guide
     program, teacher program and room schedule formats.
 15. **4 Quarters:** With terms of 68 to 70 school days, 4 quarters do not fit in one school year. Should
     quarters use another length, or is the 4 Quarters option no longer needed?
+
+## Team decisions (Dec 3, 2026): the beneficiary's list
+
+Already working, no change: calendar dates can be edited after a term starts; the next school year can be set up
+before it begins; no limit on teachers (added once, kept every term and year); loads are per term (a new term
+starts at 0); Junior High teachers can be chosen in Senior High; mode of learning; moving to another section
+before one is finished; a conflict is the same teacher at the same time on the same day; the same teacher name,
+a section name in its grade level, and a room number in its building are each entered once.
+
+- **Subjects:** the code is now an optional **Description** (like "Core 11" or "Effective Communication 11");
+  every subject has a **Grade Level**, and a name is entered once per grade level of a school year, whatever its
+  term or track (migration `2026_12_03_100000_subjects_description_and_grade`, which lists duplicates and stops
+  instead of deleting). "Offered this school year" became **Offered for**: every term, one term, or not offered.
+  Priority names Homeroom Guidance, and PE can still be marked when it is offered again.
+- **Senior High HGP:** once a week, on any day and time, exactly 60 minutes; a second HGP or another length is
+  refused, saying where the first one is. A subject named "HGP" counts as Homeroom.
+- **Grade 12 asynchronous session:** in the morning, from 6:00 AM up to 12:00 noon, never past noon
+  (`config/school.php` `async_hours`), even for a PM section.
+- **Loads are classes:** each subject of a section is 1 (3 UCSP sections + 2 Philosophy = 5); an advisory no longer
+  counts (migration `2026_12_03_110000_loads_are_classes`). At most 5; past it, Overload.
+- **Strand:** not asked from S.Y. 2027-2028 on (`strands_until` 2026); older records keep theirs.
+- **Rooms:** at most 2 sections a room: one AM and one PM section in Junior High, one Grade 11 and one Grade 12
+  section in Senior High (`room_sections`). A section in a room no longer shows in other rooms, and moving it
+  means taking it out first. **In charge** is chosen from the teachers (two in Senior High and shared buildings,
+  one in Junior High); with none chosen, the advisers of the room's sections are its in-charge; a lab can name its
+  lab manager (migration `2026_12_03_120000_room_in_charge_teachers`).
+- **Setup in order:** Subjects waits for Teachers, Sections for Teachers and Subjects, Rooms & Buildings for
+  Sections; the page says which step to do first, and the Schedule Plotter shows "Set up first".
+- **Teachers entered once, by whole name (Dec 3, 2026, later):** the same whole name is refused, also when one is
+  written with an initial ("J. Baculod" and "Jeiel Baculod") or only one of them has a middle name; a shared first
+  name or last name alone is fine. The same check runs on the Teachers page and on "Add new teacher" in the plotter.
+- **Sections:** Junior High sections (Grades 7 to 10) show no Track or Strand box; they appear for Senior High only.
+
+## Team decisions (Dec 4, 2026): laboratories
+
+- **Laboratories and special rooms** (Computer Laboratory, Science Laboratory, Culinary Room): a "Laboratory or special
+  room" box on the room form (migration `2026_12_04_100000_rooms_laboratories`). A lab is no section's classroom, so
+  it is not used in step 1 and the 2-sections-a-room rule does not apply; any section uses it for a class, chosen in
+  step 2 (Add Schedule, **Room**: the classroom by default, or a lab). Two classes in the lab at the same time are
+  still a room conflict.
+- On a room page, sections already in another room stay listed, greyed out: "Already in Room X. Take it out of that
+  room first."
+- The live check of a Grade 12 asynchronous class uses its 6:00 AM – 12:00 noon hours, not its session's.
+- **Grade 12 HGP** is never in the morning: it starts at 12:00 PM or later (`config/school.php` `homeroom_from`);
+  Grade 11 HGP may be at any time.
+- **Typing while a page loads:** a page no longer takes the focus away from a box the user is already typing in
+  when its data arrives (`main.js`), so no keys are lost on a slow connection.
+- **Step 2 conflicts (Dec 4, 2026):** the Senior High block count ("2 of 2 face-to-face blocks, no asynchronous
+  session") was removed. The conflict now is **the same subject twice on one day** of a section (red, blocks the
+  timetable). The bottom of step 2 says how many problems are left with a **View** button: a list of each problem,
+  straight to the point, with how to fix it. Next: Timetable stays off until none is left.
+- **Later on Dec 4, 2026:** a subject may be twice on one day only as one face-to-face and one asynchronous class; two
+  face-to-face classes of it on a day are the conflict. Every priority subject offered to a section (its grade's, or
+  one added to it) must be on its schedule: a red flag until it is placed (Senior High HGP keeps its own flag).
+- **Said while it is filled in (Dec 4, 2026):** Add Schedule and Edit check, before Submit: the same subject face to
+  face on that day already, the teacher outside their session's hours (now the fixed hours in `config/school.php`, not
+  the class hours typed so far), and the same teacher or room in another section at that time
+  (`GET /terms/{term}/sections/{section}/check-time`, nothing saved). Submit stays off while one is shown.

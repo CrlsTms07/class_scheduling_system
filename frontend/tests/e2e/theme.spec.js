@@ -37,6 +37,8 @@ async function open(page, path, theme) {
   await page.goto(path);
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   await expect(page.locator(".skeleton")).toHaveCount(0);
+  // Late parts like "Continue with Google" come after a request: wait until none is left.
+  await page.waitForLoadState("networkidle");
   await page.waitForTimeout(300);
 }
 

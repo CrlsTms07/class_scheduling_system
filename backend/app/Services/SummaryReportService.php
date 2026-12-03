@@ -60,7 +60,6 @@ class SummaryReportService
         // Face-to-face minutes: a Senior High asynchronous session is not taught in a room (Nov 22, 2026).
         $f2fMinutes = $entriesByTeacher->map(fn ($entries) => $entries->reject(fn (ScheduleEntry $entry) => $entry->is_async)->sum(fn (ScheduleEntry $entry) => ScheduleFormat::minutesBetween($entry->start_time, $entry->end_time)));
 
-        // An advisory counts as 1 load (team decision, Nov 22, 2026).
         $advisories = app(TeacherLoadingService::class)->advisoriesIn($term);
 
         // Each loading's minutes on the schedule, for the hours a week shown beside it.
@@ -82,12 +81,12 @@ class SummaryReportService
                     'id' => $teacher->id,
                     'name' => $teacher->printedName(),
                     'department' => $departments[$teacher->department_id] ?? null,
-                    // Loads = subjects + 1 for an advisory; past the limit (5) is an Overload.
-                    'assigned' => $load->count() + (isset($advisories[$teacher->id]) ? 1 : 0),
+                    // Loads are classes (Dec 3, 2026); past the limit (5) is an Overload.
+                    'assigned' => $load->count(),
                     'subjects' => $load->count(),
                     'advises' => $advisories[$teacher->id] ?? null,
                     'limit' => $teacher->max_subjects,
-                    'is_overloaded' => $load->count() + (isset($advisories[$teacher->id]) ? 1 : 0) > $teacher->max_subjects,
+                    'is_overloaded' => $load->count() > $teacher->max_subjects,
                     'f2f_hours_per_week' => round(((int) $f2fMinutes->get($teacher->id, 0)) / 60, 1),
                     'minutes' => $scheduled,
                     'duration' => $scheduled > 0 ? ScheduleFormat::duration($scheduled) : '–',

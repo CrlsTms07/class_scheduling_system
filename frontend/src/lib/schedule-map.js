@@ -5,7 +5,7 @@
 
 /**
  * @typedef {{ id: number, name: string, grade: number, level: "JHS" | "SHS", adviser: string | null, status: import("./schedule.js").ScheduleStatus }} SectionSummary
- * @typedef {{ id: number, room_number: string, room_name: string | null, in_charge?: string | null, is_active: boolean, sections: SectionSummary[] }} MapRoom
+ * @typedef {{ id: number, room_number: string, room_name: string | null, in_charge?: string | null, is_active: boolean, is_lab?: boolean, sections: SectionSummary[] }} MapRoom
  * @typedef {{ buildings: { id: number, name: string, department?: "JHS" | "SHS" | null, rooms: MapRoom[] }[], unassigned: SectionSummary[] }} ScheduleMap
  * @typedef {{ sections_copied: number, sections_with_schedule: string[], sections_with_nothing: number, entries: number, filled: number, open_slots: number, left_open: number, not_fitting: number, loading_copied: number }} CopyResult
  */

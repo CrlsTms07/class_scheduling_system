@@ -197,6 +197,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::prefix('/terms/{term}/sections/{section}')->group(function () {
         Route::get('/plotter', [PlotterController::class, 'show']);
         Route::get('/free-periods', [PlotterController::class, 'freePeriods']);
+        // Add Schedule asks while it is filled in (Dec 4, 2026): who or what clashes at a time, nothing saved.
+        Route::get('/check-time', [PlotterController::class, 'checkTime']);
         // A typed start and end time (beneficiary review, Nov 21, 2026): the period it matches, or a new one.
         Route::post('/periods', [SectionPeriodController::class, 'store']);
         Route::put('/slots/{timeSlot}', [PlotterController::class, 'assign']);

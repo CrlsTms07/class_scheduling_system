@@ -104,8 +104,8 @@ class TeacherService
                 // A Chairperson edits Junior High teachers, the Master Teacher Senior High ones, the Admin all.
                 'can_edit' => ! $readOnly->has($teacher->id),
                 'assigned' => (int) ($loads[$teacher->id] ?? 0),
-                // Loads on the Teachers list (Nov 29, 2026): subjects plus 1 for an advisory (Nov 22, 2026).
-                'loads' => (int) ($loads[$teacher->id] ?? 0) + ($advisories->has($teacher->id) ? 1 : 0),
+                // Loads on the Teachers list (Nov 29, 2026): the classes of the term (Dec 3, 2026).
+                'loads' => (int) ($loads[$teacher->id] ?? 0),
                 'task_ids' => ($tasks[$teacher->id] ?? collect())->pluck('task_id')->map(fn ($id) => (int) $id)->values(),
                 'qualifications' => ($qualifications[$teacher->id] ?? collect())->map(fn ($row) => [
                     'degree_level' => $row->degree_level,

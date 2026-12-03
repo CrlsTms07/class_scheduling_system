@@ -34,6 +34,8 @@ class FlagService
             ...$this->breaksAndShifts($section, $termId),
             ...$this->overloadedTeachers($section, $termId),
             ...$this->longTeachingDays($section, $termId),
+            ...$this->subjectTwiceADay($section, $termId),
+            ...$this->priorityMissing($section, $termId),
         ];
 
         $acknowledged = DB::table('schedule_flag_acknowledgements')
@@ -142,7 +144,7 @@ class FlagService
         $rows = DB::table('subject_minutes_check')
             ->where('term_id', $termId)
             ->where('section_id', $section->id)
-            ->whereRaw("subject ~* 'home\s*room'")
+            ->whereRaw("subject ~* 'home\s*room|\mhgp\M'")
             ->where('scheduled_minutes', '>', $limit)
             ->orderBy('subject')
             ->get();
@@ -156,96 +158,78 @@ class FlagService
             'section_subject_id' => $row->section_subject_id,
         ])->all();
 
-        return $level === 'SHS' ? [...$flags, ...$this->seniorHighBlocks($section, $termId)] : $flags;
+        return $flags;
     }
 
     /**
-     * Senior High block schedule (team decision, Nov 22, 2026): each subject needs its face-to-face
-     * minutes (like 2 blocks of 120) and its asynchronous minutes (like 90) a week, from
-     * config/curriculum.php. A subject with other minutes is flagged in amber, saying what is
-     * missing or extra. Homeroom only has its limit above.
+     * A subject is face to face once a day (team decisions, Dec 4, 2026): two face-to-face classes of the same
+     * subject on one day of a section are a conflict to fix before the timetable, saying the day and both times.
+     * One face-to-face and one asynchronous class of it on the same day are fine.
      */
-    private function seniorHighBlocks(Section $section, int $termId): array
+    private function subjectTwiceADay(Section $section, int $termId): array
     {
-        $placed = DB::table('schedule_entries')
+        return ScheduleEntry::with('sectionSubject.subject')
             ->where('term_id', $termId)
             ->where('section_id', $section->id)
             ->where('status', '<>', 'rejected')
             ->whereNotNull('section_subject_id')
-            ->groupBy('section_subject_id')
-            ->selectRaw('section_subject_id,
-                COALESCE(SUM(EXTRACT(EPOCH FROM (end_time - start_time)) / 60) FILTER (WHERE NOT is_async), 0)::INT AS f2f,
-                COALESCE(SUM(EXTRACT(EPOCH FROM (end_time - start_time)) / 60) FILTER (WHERE is_async), 0)::INT AS async')
+            ->where('is_async', false)
+            ->orderBy('start_time')
             ->get()
-            ->keyBy('section_subject_id');
+            ->groupBy(fn (ScheduleEntry $entry) => "{$entry->section_subject_id}:{$entry->day_of_week}")
+            ->filter(fn ($entries) => $entries->count() > 1)
+            ->map(function ($entries) {
+                $first = $entries->first();
+                $times = $entries->map(fn (ScheduleEntry $entry) => ScheduleFormat::time($entry->start_time).' – '.ScheduleFormat::time($entry->end_time))->implode(' and ');
 
-        $flags = [];
-        $loadings = SectionSubject::with('subject')->where('term_id', $termId)->where('section_id', $section->id)->get();
-        // Paired subjects share one asynchronous session: their asynchronous minutes are counted together.
-        $groupAsync = [];
-        $groupNeed = [];
-        foreach ($loadings as $loading) {
-            $group = Curriculum::targetFor($loading->subject->name, 'SHS')['async_group'] ?? null;
-            if ($group !== null) {
-                $groupAsync[$group] = ($groupAsync[$group] ?? 0) + (int) ($placed[$loading->id]->async ?? 0);
-                $groupNeed[$group] = ($groupNeed[$group] ?? 0) + (int) (Curriculum::targetFor($loading->subject->name, 'SHS')['async_minutes'] ?? 0);
-            }
-        }
-        foreach ($loadings->sortBy(fn (SectionSubject $loading) => $loading->subject->name) as $loading) {
-            if ($loading->subject->isHomeroom()) {
-                continue;
-            }
-            $target = Curriculum::targetFor($loading->subject->name, 'SHS');
-            $group = $target['async_group'] ?? null;
-            $f2f = (int) ($placed[$loading->id]->f2f ?? 0);
-            $async = $group !== null ? $groupAsync[$group] : (int) ($placed[$loading->id]->async ?? 0);
-            $needAsync = $group !== null ? $groupNeed[$group] : (int) ($target['async_minutes'] ?? 0);
-            if ($target === null || ($f2f === $target['minutes'] && $async === $needAsync)) {
-                continue;
-            }
-
-            $flags[] = [
-                'key' => "shs_blocks:{$loading->id}:{$f2f}:{$async}",
-                'type' => 'shs_blocks',
-                'severity' => 'amber',
-                'message' => self::blocksFix($loading->subject->name, $target, $f2f, $async, $needAsync),
-                'section_subject_id' => $loading->id,
-            ];
-        }
-
-        return $flags;
+                return [
+                    'key' => "subject_twice:{$first->section_subject_id}:{$first->day_of_week}",
+                    'type' => 'subject_twice_a_day',
+                    'severity' => 'red',
+                    'message' => "{$first->subjectName()} is face to face on ".ScheduleFormat::dayName($first->day_of_week)." {$entries->count()} times ({$times}).",
+                    'section_subject_id' => $first->section_subject_id,
+                    'blocking' => true,
+                ];
+            })
+            ->values()
+            ->all();
     }
 
-    /** "2 blocks of 120 mins", "1 block of 120 mins". */
     /**
-     * What to do, step by step, for a Senior High subject with too few or too many blocks (Dec 1,
-     * 2026): "General Mathematics: 1 of 2 face-to-face blocks. To fix: place 1 more face-to-face
-     * block (tap the subject, then a lit F2F period), then place it in the asynchronous session (the
-     * Async row)."
-     *
-     * @param  array{minutes: int, sessions: int}  $target
+     * Priority subjects must be on the schedule (team decision, Dec 4, 2026): each priority subject offered to the
+     * section this term (its grade's, or one added to it) that has no class yet is a conflict. Senior High HGP has
+     * its own flag (homeroom_missing), so it is not said twice.
      */
-    private static function blocksFix(string $subject, array $target, int $f2f, int $async, int $needAsync): string
+    private function priorityMissing(Section $section, int $termId): array
     {
-        $each = max(1, intdiv($target['minutes'], max(1, $target['sessions'])));
-        $blocks = (int) round($f2f / $each);
-        $count = fn (int $n) => $n === 1 ? '1 face-to-face block' : "{$n} face-to-face blocks";
-        $steps = [];
-        if ($f2f < $target['minutes']) {
-            $more = (int) ceil(($target['minutes'] - $f2f) / $each);
-            $steps[] = 'add '.($more === 1 ? '1 more face-to-face block' : "{$more} more face-to-face blocks").' in step 2 (Add Schedule, Session)';
-        } elseif ($f2f > $target['minutes']) {
-            $steps[] = 'delete '.$count((int) ceil(($f2f - $target['minutes']) / $each)).' in step 2 (Delete beside the class)';
-        }
-        if ($async < $needAsync) {
-            $steps[] = 'add it once as an asynchronous class in step 2 (Add Schedule, Asynchronous)';
-        } elseif ($async > $needAsync) {
-            $steps[] = 'delete its extra asynchronous class in step 2';
-        }
+        $term = \App\Models\SchoolTerm::find($termId);
+        $section->loadMissing('gradeLevel');
+        $loaded = SectionSubject::where('term_id', $termId)->where('section_id', $section->id)->pluck('subject_id');
+        $placed = DB::table('schedule_entries')
+            ->join('section_subjects', 'section_subjects.id', '=', 'schedule_entries.section_subject_id')
+            ->where('schedule_entries.term_id', $termId)
+            ->where('schedule_entries.section_id', $section->id)
+            ->where('schedule_entries.status', '<>', 'rejected')
+            ->pluck('section_subjects.subject_id')
+            ->unique();
 
-        return "{$subject}: {$blocks} of {$target['sessions']} face-to-face blocks, "
-            .($needAsync === 0 ? 'no asynchronous session needed' : ($async >= $needAsync ? 'asynchronous session done' : 'no asynchronous session yet'))
-            .'. To fix: '.implode(', then ', $steps).'.';
+        return \App\Models\Subject::where('school_year_id', $section->school_year_id)
+            ->where('is_priority', true)
+            ->where('is_active', true)
+            ->where(fn ($query) => $query->whereNull('term_no')->orWhere('term_no', $term?->term_no))
+            ->where(fn ($query) => $query->where('grade_level_id', $section->grade_level_id)->orWhereIn('id', $loaded))
+            ->orderBy('name')
+            ->get()
+            ->reject(fn (\App\Models\Subject $subject) => $placed->contains($subject->id) || ($section->gradeLevel->level === 'SHS' && $subject->isHomeroom()))
+            ->map(fn (\App\Models\Subject $subject) => [
+                'key' => "priority_missing:{$subject->id}",
+                'type' => 'priority_missing',
+                'severity' => 'red',
+                'message' => "{$subject->name} is a priority subject and is not on the schedule yet.",
+                'blocking' => true,
+            ])
+            ->values()
+            ->all();
     }
 
     /**
@@ -347,23 +331,13 @@ class FlagService
 
     private function isOutsideTeacherShift(ScheduleEntry $entry, Section $section): bool
     {
-        if ($entry->teacher->shift === 'WHOLE_DAY') {
+        // The hours of the teacher's session at the section's level (Dec 4, 2026), as the form checks them.
+        $window = \App\Support\ShiftHours::window($section->gradeLevel->level, (string) $entry->teacher->shift);
+        if ($entry->teacher->shift === 'WHOLE_DAY' || ! $window) {
             return false;
         }
 
-        $slots = DayPattern::where('school_year_id', $section->school_year_id)
-            ->where('level', $section->gradeLevel->level)
-            ->where('shift', $entry->teacher->shift)
-            ->get()
-            ->filter(fn (DayPattern $pattern) => in_array($entry->day_of_week, $pattern->day_numbers))
-            ->flatMap(fn (DayPattern $pattern) => $pattern->timeSlots);
-
-        // No bell schedule for that shift means there is nothing to compare with.
-        if ($slots->isEmpty()) {
-            return false;
-        }
-
-        return $entry->start_time < $slots->min('start_time') || $entry->end_time > $slots->max('end_time');
+        return ($window['from'] && substr($entry->start_time, 0, 5) < $window['from']) || ($window['to'] && substr($entry->end_time, 0, 5) > $window['to']);
     }
 
     /**
@@ -418,9 +392,8 @@ class FlagService
             'key' => "teacher_overloaded:{$row->id}:{$row->loads}",
             'type' => 'teacher_overloaded',
             'severity' => 'amber',
-            // An advisory counts as 1 load (Nov 22, 2026).
-            'message' => "Overload: {$row->first_name} {$row->last_name} has {$row->loads} loads ({$row->subject_count} ".($row->subject_count == 1 ? 'subject' : 'subjects')
-                .($row->adviser_credit ? ' + 1 advisory' : '').", limit {$row->max_subjects}).",
+            // Loads are classes (Dec 3, 2026).
+            'message' => "Overload: {$row->first_name} {$row->last_name} has {$row->loads} classes this term, more than the limit of {$row->max_subjects}.",
         ])->all();
     }
 }

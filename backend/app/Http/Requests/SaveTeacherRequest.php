@@ -58,18 +58,12 @@ class SaveTeacherRequest extends FormRequest
     public function after(): array
     {
         return [function (\Illuminate\Validation\Validator $validator) {
-            // The same full name twice is the same teacher (Dec 2, 2026).
+            // One record per teacher (Dec 2-3, 2026): the same name, or one written with an initial ("J. Baculod").
             if (! $validator->errors()->hasAny(['first_name', 'last_name'])) {
-                $same = fn ($column, $value) => fn ($query) => $query->whereRaw("lower(trim(coalesce({$column}, ''))) = ?", [mb_strtolower(trim((string) $value))]);
-                $repeat = \App\Models\Teacher::query()
-                    ->where($same('first_name', $this->input('first_name')))
-                    ->where($same('middle_name', $this->input('middle_name')))
-                    ->where($same('last_name', $this->input('last_name')))
-                    ->where($same('suffix', $this->input('suffix')))
-                    ->when($this->route('teacher'), fn ($query, $teacher) => $query->whereKeyNot(is_object($teacher) ? $teacher->id : $teacher))
-                    ->exists();
+                $teacher = $this->route('teacher');
+                $repeat = \App\Models\Teacher::likelySame($this->input('first_name'), $this->input('middle_name'), $this->input('last_name'), $this->input('suffix'), is_object($teacher) ? $teacher->id : $teacher);
                 if ($repeat) {
-                    $validator->errors()->add('last_name', 'This teacher is already on the Teachers list.');
+                    $validator->errors()->add('last_name', "This teacher is already on the Teachers list as {$repeat->printedName()}. Edit that record instead, or type the full first name if this is another person.");
                 }
             }
             $own = $this->user()->departmentsInScope();

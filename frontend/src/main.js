@@ -82,7 +82,9 @@ async function render() {
       return;
     }
     cleanup = typeof done === "function" ? done : null;
-    container.focus({ preventScroll: true });
+    // A new page takes the focus (for screen readers), unless the user is already typing or clicking in it
+    // while it loaded: taking it then would drop their next keys (Dec 4, 2026).
+    if (!container.contains(document.activeElement) || document.activeElement === container) container.focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
   } catch (error) {
     console.error(error);
