@@ -30,6 +30,9 @@ test("submit, then approve, then reopen with a reason", async ({ page }) => {
   // Added in step 2 of the Schedule Plotter, submitted from step 3 after a question (Dec 2, 2026).
   await addClass(page, { sectionId: SECTION_B, day: "Friday", time: "11:30 AM – 12:10 PM", subject: "Values Education" });
   await expect(page.getByText(/^Values Education was added on Friday/)).toBeVisible();
+  // Homeroom Guidance is a priority subject: it must be on the schedule (Dec 4, 2026).
+  await addClass(page, { sectionId: SECTION_B, day: "Monday", time: "6:30 AM – 7:15 AM", subject: "Homeroom Guidance", dayOnly: true });
+  await expect(page.getByText(/^Homeroom Guidance was added on Monday/)).toBeVisible();
   await submitFromTimetable(page, SECTION_B);
 
   // The Admin sees it waiting.

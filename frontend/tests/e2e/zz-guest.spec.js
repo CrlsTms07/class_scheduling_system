@@ -41,6 +41,14 @@ test("shows a section only once it is approved, with the adviser and no teacher 
     await addClass(page, { sectionId: SECTION_B, day: "Friday", time: "11:30 AM – 12:10 PM", subject: "Values Education" });
     await expect(page.getByText(/^Values Education was added on Friday/)).toBeVisible();
   }
+  // Homeroom Guidance is a priority subject (Dec 4, 2026).
+  await page.goto(`/plotter/sections/${SECTION_B}/schedule`);
+  // Count only once the page has drawn its days.
+  await expect(page.getByRole("region", { name: "Monday" })).toBeVisible();
+  if ((await page.getByText(/^Homeroom Guidance$/).count()) === 0) {
+    await addClass(page, { sectionId: SECTION_B, day: "Monday", time: "6:30 AM – 7:15 AM", subject: "Homeroom Guidance", dayOnly: true });
+    await expect(page.getByText(/^Homeroom Guidance was added on Monday/)).toBeVisible();
+  }
   await submitFromTimetable(page, SECTION_B);
 
   await signIn(page, "admin@deped.gov.ph");
@@ -56,7 +64,9 @@ test("shows a section only once it is approved, with the adviser and no teacher 
   await expect(page.getByRole("heading", { level: 1, name: "Find your class schedule" })).toBeVisible();
   await page.getByRole("button", { name: "Browse all sections" }).click();
   await page.getByRole("button", { name: "Junior High School" }).click();
-  await page.getByRole("button", { name: "Grade 7", exact: true }).click();
+  // Grade buttons show when the department has more than one grade.
+  await expect(page.getByRole("heading", { name: /^All sections/ })).toBeVisible();
+  if ((await page.getByRole("button", { name: "Grade 7", exact: true }).count()) > 0) await page.getByRole("button", { name: "Grade 7", exact: true }).click();
   await page.getByRole("link", { name: /Grade 7 – Sample B/ }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Grade 7 – Sample B" })).toBeVisible();
