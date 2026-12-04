@@ -130,15 +130,44 @@ it('allows the Mid-Day Session for Senior High only', function () {
         ->assertJsonValidationErrors(['shift' => 'The Mid-Day Session is for Senior High only.']);
 });
 
-it('takes a co-adviser, who may advise another section', function () {
-    DB::table('sections')->insert([
-        'school_year_id' => $this->yearId, 'grade_level_id' => sectionGradeId(8), 'name' => 'Other', 'adviser_id' => $this->teacherId,
-    ]);
+it('takes a co-adviser', function () {
     $adviser = DB::table('teachers')->insertGetId(['first_name' => 'Ben', 'last_name' => 'Cruz']);
 
     $this->postJson("/api/school-years/{$this->yearId}/sections", sectionBody(['adviser_id' => $adviser, 'co_adviser_id' => $this->teacherId]))
         ->assertCreated()
         ->assertJsonPath('data.co_adviser_id', $this->teacherId);
+});
+
+it('gives each teacher one advisory a year, as adviser or co-adviser (Dec 4, 2026)', function () {
+    $coAdviser = DB::table('teachers')->insertGetId(['first_name' => 'Ben', 'last_name' => 'Cruz']);
+    insertSection($this, ['name' => 'Taken', 'adviser_id' => $this->teacherId, 'co_adviser_id' => $coAdviser]);
+
+    $this->postJson("/api/school-years/{$this->yearId}/sections", sectionBody(['co_adviser_id' => $this->teacherId]))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['co_adviser_id' => 'already advises Grade 7 – Taken']);
+    $this->postJson("/api/school-years/{$this->yearId}/sections", sectionBody(['adviser_id' => $coAdviser]))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['adviser_id' => 'already co-advises Grade 7 – Taken']);
+});
+
+it('takes advisers of the section\'s own level only, and offers a Chairperson Junior High teachers only (Dec 4, 2026)', function () {
+    $jhs = DB::table('departments')->insertGetId(['name' => 'Science JHS', 'level' => 'JHS']);
+    $shs = DB::table('departments')->insertGetId(['name' => 'Academic SHS', 'level' => 'SHS']);
+    $junior = DB::table('teachers')->insertGetId(['first_name' => 'Jun', 'last_name' => 'Ior', 'department_id' => $jhs]);
+    $senior = DB::table('teachers')->insertGetId(['first_name' => 'Sen', 'last_name' => 'Ior', 'department_id' => $shs]);
+
+    $this->postJson("/api/school-years/{$this->yearId}/sections", sectionBody(['adviser_id' => $senior]))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['adviser_id' => 'Choose a Junior High teacher']);
+    $this->postJson("/api/school-years/{$this->yearId}/sections", sectionBody(['adviser_id' => $junior, 'co_adviser_id' => $senior]))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['co_adviser_id' => 'Choose a Junior High teacher']);
+
+    $glc = User::factory()->create()->assignRole('glc');
+    $glc->gradeLevels()->sync([sectionGradeId(7)]);
+    $this->actingAs($glc);
+    $names = collect($this->getJson("/api/school-years/{$this->yearId}/section-options")->json('data.teachers'))->pluck('name');
+    expect($names)->toContain('Jun Ior')->not->toContain('Sen Ior');
 });
 
 it('refuses a co-adviser who is also the adviser, or is not teaching', function () {

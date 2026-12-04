@@ -48,11 +48,12 @@ class ManagedSectionController extends Controller
     {
         Gate::authorize('manage', Section::class);
 
-        $advisories = Section::with('gradeLevel')
-            ->where('school_year_id', $schoolYear->id)
-            ->whereNotNull('adviser_id')
-            ->get()
-            ->keyBy('adviser_id');
+        $sections = Section::with('gradeLevel')->where('school_year_id', $schoolYear->id)->get();
+        $advisories = $sections->whereNotNull('adviser_id')->keyBy('adviser_id');
+        $coAdvisories = $sections->whereNotNull('co_adviser_id')->keyBy('co_adviser_id');
+        $departmentLevels = DB::table('departments')->pluck('level', 'id');
+        // A Chairperson sees Junior High teachers, the Master Teacher Senior High ones (Dec 4, 2026).
+        $own = $request->user()->departmentsInScope();
 
         $teachers = Teacher::where('personnel_type', 'teaching')
             ->where('is_active', true)
@@ -62,9 +63,13 @@ class ManagedSectionController extends Controller
             ->map(fn (Teacher $teacher) => [
                 'id' => $teacher->id,
                 'name' => $teacher->printedName(),
+                'level' => $departmentLevels[$teacher->department_id] ?? null,
                 'advises_section_id' => $advisories->get($teacher->id)?->id,
                 'advises' => $advisories->get($teacher->id)?->label(),
-            ]);
+                'co_advises_section_id' => $coAdvisories->get($teacher->id)?->id,
+            ])
+            ->filter(fn (array $teacher) => $own === null || $teacher['level'] === null || in_array($teacher['level'], $own, true))
+            ->values();
 
         $rooms = Room::with('building')
             ->where('is_active', true)

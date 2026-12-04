@@ -47,14 +47,20 @@ export async function render(container, { query }) {
     if (!section && !gate.ready) return;
     // The choices are loaded first, so a quick tap never opens an empty form.
     options = await getRecords(`/school-years/${year.id}/section-options`);
-    const teacherOptions = (/** @type {"adviser" | "co"} */ kind) => [
-      ...(kind === "co" ? [{ value: "", label: "No co-adviser" }] : []),
-      ...options.teachers.map((/** @type {any} */ teacher) => ({
-        value: teacher.id,
-        label: teacher.name,
-        hint: teacher.advises && teacher.advises_section_id !== section?.id ? `Already adviser of ${teacher.advises}` : undefined,
-      })),
-    ];
+    /**
+     * Advisers and co-advisers (Dec 4, 2026): teachers of the section's level (Junior High or Senior High)
+     * with no advisory or co-advisory in another section this year. The server checks the same.
+     */
+    const teacherOptions = (/** @type {"adviser" | "co"} */ kind, /** @type {any} */ gradeId) => {
+      const level = levelOf(gradeId);
+      const free = (/** @type {any} */ id) => !id || id === section?.id;
+      return [
+        ...(kind === "co" ? [{ value: "", label: "No co-adviser" }] : []),
+        ...options.teachers
+          .filter((/** @type {any} */ teacher) => (!level || !teacher.level || teacher.level === level) && free(teacher.advises_section_id) && free(teacher.co_advises_section_id))
+          .map((/** @type {any} */ teacher) => ({ value: teacher.id, label: teacher.name })),
+      ];
+    };
     // A Chairperson (Junior High) never sees Senior High fields, and the Master Teacher (Senior High)
     // never sees Junior High ones; the Admin sees both (team decision, Nov 21, 2026).
     const levels = new Set(options.grade_levels.map((/** @type {any} */ grade) => grade.level));
@@ -79,8 +85,8 @@ export async function render(container, { query }) {
         ...(hasShs ? [{ name: "track_id", label: "Track", type: /** @type {const} */ ("select"), requiredWhen: isShs, shownWhen: isShs, help: "Required for Senior High sections, like Academic or TechPro.", check: (/** @type {any} */ value, /** @type {any} */ values) => (value && levelOf(values.grade_level_id) === "JHS" ? "Only Senior High sections have a track." : null), value: section?.track_id ?? "", options: [...options.tracks.map((/** @type {any} */ track) => ({ value: track.id, label: track.name }))] }] : []),
         // No strands from S.Y. 2027-2028 on (Dec 3, 2026), as in config/school.php `strands_until`.
         ...(hasShs && Number(year.name.slice(0, 4)) <= STRANDS_UNTIL ? [{ name: "strand", label: "Strand", requiredWhen: isShs, shownWhen: isShs, value: section?.strand ?? "", help: hasJhs ? "Required for Senior High sections, like Arts, Social Science and Humanities. Printed after the track." : "Like Arts, Social Science and Humanities. Printed after the track.", check: (/** @type {any} */ value, /** @type {any} */ values) => (String(value ?? "").trim() && levelOf(values.grade_level_id) === "JHS" ? "Only Senior High sections have a strand. Leave it empty." : String(value ?? "").length > 120 ? "Use at most 120 characters." : null) }] : []),
-        { name: "adviser_id", label: "Adviser", type: "select", required: true, value: section?.adviser_id ?? "", options: teacherOptions("adviser"), help: "A teacher advises one section a year.", check: (value, values) => (value && value === values.co_adviser_id ? "The adviser and co-adviser must be different people." : null) },
-        { name: "co_adviser_id", label: "Co-adviser", type: "select", value: section?.co_adviser_id ?? "", options: teacherOptions("co") },
+        { name: "adviser_id", label: "Adviser", type: "select", required: true, value: section?.adviser_id ?? "", options: teacherOptions("adviser", section?.grade_level_id), optionsFor: (/** @type {Record<string, any>} */ values) => teacherOptions("adviser", values.grade_level_id), help: "Teachers of this level with no advisory yet. A teacher has one advisory a year.", check: (value, values) => (value && String(value) === String(values.co_adviser_id) ? "The adviser and co-adviser must be different people." : null) },
+        { name: "co_adviser_id", label: "Co-adviser", type: "select", value: section?.co_adviser_id ?? "", options: teacherOptions("co", section?.grade_level_id), optionsFor: (/** @type {Record<string, any>} */ values) => teacherOptions("co", values.grade_level_id), check: (value, values) => (value && String(value) === String(values.adviser_id) ? "The adviser and co-adviser must be different people." : null) },
       ],
       submitLabel: section ? "Save changes" : "Add section",
       onSubmit: async (values) => {

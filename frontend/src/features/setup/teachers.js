@@ -26,6 +26,8 @@ import { formatTime } from "@/lib/time.js";
 const SHIFTS = SHIFT_LABELS;
 const LEVEL_TABS = [["", "All"], ["JHS", "Junior High"], ["SHS", "Senior High"], ["none", "No classes yet"]];
 const LEVEL_NAMES = { JHS: "Junior High", SHS: "Senior High" };
+/** The suffixes a name may have, as SaveTeacherRequest allows (Dec 4, 2026). */
+const SUFFIXES = ["Jr.", "Sr.", "II", "III", "IV", "V"];
 
 /**
  * Where a teacher belongs, beside their name (team decision, Nov 22, 2026): "Junior High" or "Senior
@@ -127,9 +129,10 @@ export async function render(container, { query }) {
       description: `A teaching personnel record. Tasks are for ${term.name}.`,
       fields: [
         { name: "first_name", label: "First Name", required: true, value: teacher?.first_name },
-        { name: "middle_name", label: "Middle Name", value: teacher?.middle_name ?? "" },
+        // Middle initial only, and a suffix from a short list (Dec 4, 2026); the server checks the same.
+        { name: "middle_name", label: "Middle Initial", value: teacher?.middle_name ? teacher.middle_name.charAt(0).toUpperCase() : "", help: "One letter, like D.", check: (value) => (value.trim() && !/^\p{L}\.?$/u.test(value.trim()) ? "Type one letter, like D." : null) },
         { name: "last_name", label: "Last Name", required: true, value: teacher?.last_name, check: repeatCheck },
-        { name: "suffix", label: "Suffix", value: teacher?.suffix ?? "" },
+        { name: "suffix", label: "Suffix", type: "select", value: teacher?.suffix ?? "", options: [{ value: "", label: "None" }, ...SUFFIXES.map((suffix) => ({ value: suffix, label: suffix }))], help: "Like Jr. or III." },
         // The Admin chooses Junior High or Senior High first; then the list shows that level's departments.
         ...(isAdmin ? [{ name: "department_level", label: "Department of", type: /** @type {const} */ ("select"), required: true, value: teacher?.department_level ?? "", options: Object.entries(LEVELS).map(([value, label]) => ({ value, label })), help: "Junior High or Senior High. The departments of that level show below.", check: (/** @type {any} */ value) => { deptChoice.level = value ?? ""; return null; } }] : []),
         { name: "department_id", label: "Department", type: "select", required: true, value: teacher?.department_id ?? "", help: isAdmin ? "Choose Junior High or Senior High first, then its department. The list of departments is kept in Users & Roles → Departments." : "Your level's departments. Only the Admin adds or deletes departments.", options: departmentOptions(teacher?.department_level ?? ""), optionsFor: (values) => departmentOptions(values.department_level ?? ""), check: (value, values) => (isAdmin && !values.department_level ? "Choose Junior High or Senior High first." : null) },
@@ -142,7 +145,7 @@ export async function render(container, { query }) {
       onSubmit: async (values) => {
         const id = (/** @type {any} */ value) => (value === "" || value === null ? null : Number(value));
         const { department_level: level, ...rest } = values;
-        const body = { ...rest, ...(isAdmin ? { department_level: level || null } : {}), middle_name: values.middle_name || null, suffix: values.suffix || null, department_id: id(values.department_id), designation_id: id(values.designation_id), task_ids: values.task_ids.map(Number) };
+        const body = { ...rest, ...(isAdmin ? { department_level: level || null } : {}), middle_name: values.middle_name.trim().charAt(0).toUpperCase() || null, suffix: values.suffix || null, department_id: id(values.department_id), designation_id: id(values.designation_id), task_ids: values.task_ids.map(Number) };
         await changeRecord(teacher ? `/terms/${term.id}/teachers/${teacher.id}` : `/terms/${term.id}/teachers`, teacher ? "PUT" : "POST", body);
         return `${values.first_name} ${values.last_name} was ${teacher ? "saved" : "added"}.`;
       },
