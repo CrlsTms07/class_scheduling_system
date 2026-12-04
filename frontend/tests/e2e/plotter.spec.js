@@ -41,9 +41,10 @@ test("refuses a class whose teacher is already teaching then, and says so in the
   await page.setViewportSize({ width: 1366, height: 768 });
   await signIn(page);
   // The same Homeroom teacher, at the time Sample A just took.
-  const dialog = await addClass(page, { sectionId: SECTION_B, day: "Friday", time: "6:30 AM – 7:10 AM", subject: "Homeroom Guidance" });
-  await expect(dialog.getByText("This cannot be saved: it conflicts.")).toBeVisible();
-  await expect(dialog.getByText(/is teaching .*Sample A/)).toBeVisible();
+  // Said while filling in (Dec 4, 2026), and Submit stays off.
+  const dialog = await addClass(page, { sectionId: SECTION_B, day: "Friday", time: "6:30 AM – 7:10 AM", subject: "Homeroom Guidance", expectProblem: true });
+  await expect(dialog.getByText(/^This cannot be saved: .*is teaching .*Sample A/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Submit" })).toBeDisabled();
 });
 
 test("submits for approval from the timetable (step 3), after a question", async ({ page }) => {
