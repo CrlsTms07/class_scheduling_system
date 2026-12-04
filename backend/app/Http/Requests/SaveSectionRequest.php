@@ -159,9 +159,6 @@ class SaveSectionRequest extends FormRequest
         }
     }
 
-    /**
-     * Someone may advise one section and co-advise another, but cannot be both in one section.
-     */
     private function validateCoAdviser(Validator $validator): void
     {
         if (! $this->filled('co_adviser_id') || $validator->errors()->has('co_adviser_id')) {
@@ -174,11 +171,7 @@ class SaveSectionRequest extends FormRequest
             return;
         }
 
-        $teacher = DB::table('teachers')->where('id', $this->input('co_adviser_id'))->first();
-
-        if ($teacher->personnel_type !== 'teaching' || ! $teacher->is_active) {
-            $validator->errors()->add('co_adviser_id', 'A co-adviser must be active teaching personnel.');
-        }
+        $this->validateAdvisoryTeacher($validator, 'co_adviser_id', 'A co-adviser');
     }
 
     private function validateAdviser(Validator $validator): void
@@ -187,18 +180,40 @@ class SaveSectionRequest extends FormRequest
             return;
         }
 
-        $adviser = DB::table('teachers')->where('id', $this->input('adviser_id'))->first();
+        $this->validateAdvisoryTeacher($validator, 'adviser_id', 'An adviser');
+    }
 
-        if ($adviser->personnel_type !== 'teaching' || ! $adviser->is_active) {
-            $validator->errors()->add('adviser_id', 'An adviser must be active teaching personnel.');
+    /**
+     * An adviser or co-adviser (Dec 4, 2026): active teaching personnel of the section's own level
+     * (Junior High or Senior High), with no other advisory or co-advisory this school year.
+     */
+    private function validateAdvisoryTeacher(Validator $validator, string $field, string $role): void
+    {
+        $teacher = DB::table('teachers')
+            ->leftJoin('departments', 'departments.id', '=', 'teachers.department_id')
+            ->where('teachers.id', $this->input($field))
+            ->first(['teachers.id', 'teachers.personnel_type', 'teachers.is_active', 'departments.level']);
+
+        if ($teacher->personnel_type !== 'teaching' || ! $teacher->is_active) {
+            $validator->errors()->add($field, "{$role} must be active teaching personnel.");
 
             return;
         }
 
-        $advisory = $this->otherSections()->with('gradeLevel')->where('adviser_id', $adviser->id)->first();
+        $sectionLevel = $validator->errors()->has('grade_level_id') ? null : GradeLevel::whereKey($this->integer('grade_level_id'))->value('level');
+        if ($teacher->level !== null && $sectionLevel !== null && $teacher->level !== $sectionLevel) {
+            $validator->errors()->add($field, 'Choose a '.($sectionLevel === 'JHS' ? 'Junior High' : 'Senior High').' teacher for this section.');
 
-        if ($advisory) {
-            $validator->errors()->add('adviser_id', "This teacher already advises {$advisory->label()}.");
+            return;
+        }
+
+        $other = $this->otherSections()->with('gradeLevel')
+            ->where(fn ($query) => $query->where('adviser_id', $teacher->id)->orWhere('co_adviser_id', $teacher->id))
+            ->first();
+
+        if ($other) {
+            $as = (int) $other->adviser_id === (int) $teacher->id ? 'advises' : 'co-advises';
+            $validator->errors()->add($field, "This teacher already {$as} {$other->label()}. A teacher has one advisory a year.");
         }
     }
 }

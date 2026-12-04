@@ -336,7 +336,7 @@ it('refuses the same whole name written with an initial, and allows a shared fir
     $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Jeiel', 'last_name' => 'Baculod']))
         ->assertUnprocessable()
         ->assertJsonValidationErrors(['last_name' => 'already on the Teachers list as J. Baculod']);
-    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Ana', 'middle_name' => 'Santos', 'last_name' => 'Reyes']))->assertUnprocessable();
+    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Ana', 'middle_name' => 'S', 'last_name' => 'Reyes']))->assertUnprocessable();
     $this->postJson('/api/teachers/quick-add', ['first_name' => 'Jeiel', 'last_name' => 'baculod'])
         ->assertUnprocessable()
         ->assertJsonValidationErrors(['first_name' => 'J. Baculod is already on the Teachers list']);
@@ -344,6 +344,18 @@ it('refuses the same whole name written with an initial, and allows a shared fir
     // Other people: the same last name or the same first name only, or another middle name.
     $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Marco', 'last_name' => 'Baculod']))->assertCreated();
     $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Ana', 'last_name' => 'Cruz']))->assertCreated();
-    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Ben', 'middle_name' => 'Diaz', 'last_name' => 'Lopez']))->assertCreated();
-    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Ben', 'middle_name' => 'Santos', 'last_name' => 'Lopez']))->assertCreated();
+    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Ben', 'middle_name' => 'D', 'last_name' => 'Lopez']))->assertCreated();
+    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Ben', 'middle_name' => 'S', 'last_name' => 'Lopez']))->assertCreated();
+});
+
+it('takes a middle initial and a suffix from the list only (Dec 4, 2026)', function () {
+    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Carla', 'middle_name' => 'd.', 'last_name' => 'Ramos', 'suffix' => 'jr']))
+        ->assertCreated();
+    expect(DB::table('teachers')->where('last_name', 'Ramos')->first(['middle_name', 'suffix']))
+        ->middle_name->toBe('D')->suffix->toBe('Jr.');
+
+    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Dan', 'middle_name' => 'Santos', 'last_name' => 'Uy']))
+        ->assertUnprocessable()->assertJsonValidationErrors(['middle_name' => 'middle initial only']);
+    $this->postJson("/api/terms/{$this->termId}/teachers", teacherBody(['first_name' => 'Dan', 'last_name' => 'Uy', 'suffix' => 'Junior the Second']))
+        ->assertUnprocessable()->assertJsonValidationErrors(['suffix' => 'Choose a suffix from the list']);
 });

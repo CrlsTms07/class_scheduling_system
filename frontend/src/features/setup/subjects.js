@@ -25,6 +25,15 @@ import { setupGate } from "@/components/setup-gate.js";
 /** The mode of learning of a subject (Nov 30, 2026). */
 const MODES = { F2F: "Face to face", ASYNC: "Asynchronous", BOTH: "Both" };
 
+/**
+ * The Description example for the levels the user schedules (Dec 4, 2026).
+ * @param {Set<string>} levels
+ */
+export function descriptionHelp(levels) {
+  if (levels.has("JHS") && levels.has("SHS")) return "JHS: like Math 7. SHS: like Core 11.";
+  return levels.has("SHS") ? "Like Core 11 or Effective Communication 11." : "Like Math 7 or Science 8.";
+}
+
 /** @type {import("@/router.js").RenderPage} */
 export async function render(container) {
   const year = termState.term?.school_year;
@@ -65,7 +74,8 @@ export async function render(container) {
       fields: [
         { name: "name", label: "Subject Name", required: true, value: subject?.name ?? "", help: "Like Mathematics or Filipino.", check: (value, values) => (repeatOf(value, values) ? `${value.trim()} is already a ${grades.find((/** @type {any} */ grade) => String(grade.value) === String(values.grade_level_id))?.label.replace(/ \(.*/, "")} subject this school year.` : value.trim().length > 100 ? "Use at most 100 characters." : null) },
         // A description, not a code (Dec 3, 2026): Senior High subjects have no real code.
-        { name: "code", label: "Description", value: subject?.code ?? "", help: "Like Core 11 or Effective Communication 11.", check: (value) => (value.trim().length > 100 ? "Use at most 100 characters." : null) },
+        // An example of the user's own level (Dec 4, 2026): Junior High, Senior High, or both for the Admin.
+        { name: "code", label: "Description", value: subject?.code ?? "", help: descriptionHelp(new Set(options.grade_levels.map((/** @type {any} */ grade) => grade.level))), check: (value) => (value.trim().length > 100 ? "Use at most 100 characters." : null) },
         { name: "grade_level_id", label: "Grade Level", type: /** @type {const} */ ("select"), required: true, value: subject?.grade_level_id ?? "", disabled: !!subject?.locked_reason && subject.grade_level_id !== null, help: "The grade this subject is for. Its department (Junior High or Senior High) follows.", options: grades },
         { name: "offered", label: "Offered for", type: /** @type {const} */ ("select"), required: true, value: subject ? (subject.is_active ? (subject.term_no === null ? "all" : String(subject.term_no)) : "none") : "all", help: `Every ${year.term_label.toLowerCase()}, one ${year.term_label.toLowerCase()} only, or not offered this school year.`, options: offeredChoices },
         { name: "learning_mode", label: "Mode of learning", type: "select", required: true, value: subject?.learning_mode ?? "F2F", options: Object.entries(MODES).map(([value, label]) => ({ value, label })) },
